@@ -3,8 +3,9 @@ import {randomBytes} from 'node:crypto'
 import {talk,runTeam} from '../../../lib/engine.mjs'
 import {roomDatabase} from '../../../lib/room-database.mjs'
 import {createModel} from '../../../lib/model-harness.mjs'
+import {buildInDaytona} from '../../../lib/daytona-model.mjs'
 import {openAIConfigured} from '../../../lib/openai-response.mjs'
-export const maxDuration=120
+export const maxDuration=180
 export const runtime='nodejs'
 const names=['Node','Mochi','Pixel','Kiwi','Biscuit','Nimbus','Cosmo','Tofu','Byte','Lychee','Echo','Bolt','Orbit','Mint','Peach','Boba','Otto','Pepper','Roo','Clover']
 const colors=['#3ecf8e','#a28bff','#ff9867','#6bd5ff','#ff80ad','#f2c657']
@@ -51,7 +52,10 @@ export async function POST(req){
       if(!await permit(3))return error('The room’s AI budget is unavailable. Try again later.',429)
       const model=await createModel({prompt,bot}).catch(()=>null)
       if(!model)return error('The agent could not finish a 3D model. Try a shorter description.',502)
-      return NextResponse.json({model},{headers:{'Cache-Control':'private, no-store'}})
+      const daytona=Boolean(process.env.DAYTONA_API_KEY)
+      const asset=daytona?await buildInDaytona(model).catch(()=>null):null
+      const workspace=asset?'daytona':daytona?'daytona-unavailable':'browser'
+      return NextResponse.json({model,asset,workspace},{headers:{'Cache-Control':'private, no-store'}})
     }
     if(op==='join'){
       const j=parseInt(database.token.slice(0,6),16)

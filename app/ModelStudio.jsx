@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Box, Download, LoaderCircle } from 'lucide-react'
 import { accountHeaders } from '../lib/supabase-browser'
 
-export default function ModelStudio({ room, accountId, bot, model, onModel }) {
+export default function ModelStudio({ room, accountId, bot, creation, onCreate }) {
+  const model = creation?.model
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -47,7 +48,7 @@ export default function ModelStudio({ room, accountId, bot, model, onModel }) {
       })
       const result = await response.json()
       if (!response.ok) throw Error(result.error || 'Could not generate the model.')
-      if (!controller.signal.aborted) onModel(result.model)
+      if (!controller.signal.aborted) onCreate(result)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure.message || 'Could not generate the model.')
     } finally {
@@ -60,8 +61,14 @@ export default function ModelStudio({ room, accountId, bot, model, onModel }) {
     setExporting(true)
     setError('')
     try {
-      const { exportModel } = await import('./model-preview')
-      const file = await exportModel(model)
+      let file
+      if (creation.asset) {
+        const bytes = Uint8Array.from(atob(creation.asset), char => char.charCodeAt(0))
+        file = new Blob([bytes], { type: 'model/gltf-binary' })
+      } else {
+        const { exportModel } = await import('./model-preview')
+        file = await exportModel(model)
+      }
       const url = URL.createObjectURL(file)
       const link = document.createElement('a')
       const name = model.title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -94,8 +101,10 @@ export default function ModelStudio({ room, accountId, bot, model, onModel }) {
     {model && <section className="model-result" aria-label="Generated 3D model">
       <div className="model-preview" ref={preview}/>
       {previewError && <p role="status">{previewError}</p>}
+      {creation.workspace === 'daytona-unavailable' && <p role="status">Daytona is unavailable. Browser export is ready.</p>}
       <div className="model-footer">
-        <div><h3>{model.title}</h3>{!previewError && <small>Drag to rotate. Scroll or pinch to zoom.</small>}</div>
+        <div><h3>{model.title}</h3>{creation.workspace === 'daytona' && <small>Built in Daytona. </small>}
+          {!previewError && <small>Drag to rotate. Scroll or pinch to zoom.</small>}</div>
         <button className="subtle" onClick={download} disabled={exporting}><Download size={16}/>Download GLB</button>
       </div>
     </section>}

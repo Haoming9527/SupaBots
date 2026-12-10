@@ -1,51 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-
-const geometryFor = {
-  box: () => new RoundedBoxGeometry(1, 1, 1, 2, 0.09),
-  sphere: () => new THREE.SphereGeometry(0.5, 28, 16),
-  cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32),
-  cone: () => new THREE.ConeGeometry(0.5, 1, 32),
-  torus: () => new THREE.TorusGeometry(0.35, 0.15, 12, 32).scale(1, 1, 1 / 0.3),
-}
-
-const materials = {
-  matte: { metalness: 0, roughness: 0.8 },
-  satin: { metalness: 0.08, roughness: 0.36 },
-  metal: { metalness: 0.64, roughness: 0.31 },
-}
-
-function buildModel(model) {
-  const group = new THREE.Group()
-  group.name = model.title
-  const geometries = new Map()
-  for (const part of model.parts) {
-    if (!geometries.has(part.shape)) geometries.set(part.shape, geometryFor[part.shape]())
-    const material = new THREE.MeshStandardMaterial({ color: part.color, ...materials[part.finish] })
-    const mesh = new THREE.Mesh(geometries.get(part.shape), material)
-    mesh.name = part.name
-    mesh.position.fromArray(part.position)
-    mesh.scale.fromArray(part.size)
-    mesh.rotation.set(...part.rotation.map(THREE.MathUtils.degToRad))
-    group.add(mesh)
-  }
-
-  const bounds = new THREE.Box3().setFromObject(group)
-  const center = bounds.getCenter(new THREE.Vector3())
-  group.position.set(-center.x, -bounds.min.y, -center.z)
-  const size = bounds.getSize(new THREE.Vector3())
-  function dispose() {
-    for (const mesh of group.children) mesh.material.dispose()
-    for (const geometry of geometries.values()) geometry.dispose()
-  }
-  return { group, size, dispose }
-}
+import { buildModel } from '../lib/model-geometry.mjs'
 
 export function showModel(container, model) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
-  const { group, size, dispose } = buildModel(model)
+  const { group, size, dispose } = buildModel(model, THREE, RoundedBoxGeometry)
   const scene = new THREE.Scene()
   scene.add(group)
   scene.add(new THREE.HemisphereLight(0xe9fff8, 0x7890a9, 2.4))
@@ -105,7 +66,7 @@ export function showModel(container, model) {
 
 export async function exportModel(model) {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
-  const { group, dispose } = buildModel(model)
+  const { group, dispose } = buildModel(model, THREE, RoundedBoxGeometry)
   try {
     const buffer = await new GLTFExporter().parseAsync(group, { binary: true })
     return new Blob([buffer], { type: 'model/gltf-binary' })

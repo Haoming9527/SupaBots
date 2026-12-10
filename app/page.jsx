@@ -81,7 +81,7 @@ export default function App(){
 function RoomApp({account,openAccount}){
   const [state,put]=useState(null),[link,setLink]=useState(''),[busy,wait]=useState(''),[error,warn]=useState('')
   const [modal,open]=useState(''),[target,aim]=useState(''),[text,edit]=useState(''),[copied,copy]=useState(false)
-  const [model,setModel]=useState(null)
+  const [creation,setCreation]=useState(null)
   const [screen,project]=useState(false),[mobile,tab]=useState('room'),[live,signal]=useState(false),[saved,save]=useState([])
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
   const accountId=account?.id
@@ -215,7 +215,7 @@ function RoomApp({account,openAccount}){
     <nav>{[['room',LayoutGrid,'Room'],['chat',MessageSquare,'Chat'],['bots',Users,'Bots']].map(([key,Icon,t])=><button aria-pressed={mobile===key} key={key} onClick={()=>tab(key)}><Icon size={18}/>{t}</button>)}</nav>
     {modal&&<Shell title={{members:'Meet the bots',new:'Create room',edit:'Customise your bot',rooms:'Your rooms',invite:'Invite your crew',model:'Create a 3D model'}[modal]} close={()=>open('')} className={modal==='model'?'model-dialog':undefined}>
       {modal==='edit'&&<Customize me={mine} busy={!!busy} onSave={d=>act('profile',d)}/>}
-      {modal==='model'&&<ModelStudio room={state.room} accountId={accountId} bot={mine} model={model} onModel={setModel}/>}
+      {modal==='model'&&<ModelStudio room={state.room} accountId={accountId} bot={mine} creation={creation} onCreate={setCreation}/>}
       {modal==='invite'&&<div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={e=>e.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
       {modal==='members'&&memberList}
       {modal==='rooms'&&<div className="roomlist">{saved.map(x=><a href={'/?room='+x.room} key={x.room}>{x.title}<ChevronRight size={16}/></a>)}<button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button></div>}
