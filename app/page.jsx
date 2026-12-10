@@ -1,10 +1,11 @@
 'use client'
-import {useState,useEffect,useRef} from 'react'
-import {ArrowRight,Plus,Users,Link2,Check,X,Settings2,Send,MessageSquare,LayoutGrid,Maximize,Minimize,Radio,ArrowUpRight,ChevronDown,ChevronRight,Copy,Terminal,UserPlus,AtSign,RefreshCcw,LoaderCircle,ScreenShare} from 'lucide-react'
+import {useState,useEffect,useRef,useId} from 'react'
+import {ArrowRight,Plus,Users,Link2,Check,X,Settings2,Send,MessageSquare,LayoutGrid,Maximize,Minimize,Radio,ArrowUpRight,ChevronDown,ChevronRight,Copy,Terminal,UserPlus,AtSign,RefreshCcw,LoaderCircle,ScreenShare,Box} from 'lucide-react'
 import {QRCodeSVG} from 'qrcode.react'
 import {accountHeaders,browserSupabase} from '../lib/supabase-browser'
 import Account from './Account'
 import Bot from './Bot'
+import ModelStudio from './ModelStudio'
 import Results from './Results'
 import Voice from './Voice'
 const roles=['Debugger','Engineer','Reviewer']
@@ -13,11 +14,12 @@ const fallback='builder-day'
 const getRoom=()=>new URLSearchParams(location.search).get('room')||fallback
 const brand=<div className="brand"><Bot size={45} seed="Node"/>SupaBots</div>
 function Qr({link,size=144}){return link?<div className="qr"><QRCodeSVG value={link} size={size} level="M" bgColor="#fff" fgColor="#101613" marginSize={2}/></div>:null}
-function Shell({title,close,children}){
+function Shell({title,close,children,className}){
   const ref=useRef(null)
+  const titleId=useId()
   useEffect(()=>{const el=ref.current;el.showModal();return()=>el.close()},[])
-  return <dialog ref={ref} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><div className="sheet">
-    <div className="between"><h2>{title}</h2><button className="icon" aria-label="Close" onClick={close}><X size={18}/></button></div>{children}</div></dialog>
+  return <dialog ref={ref} className={className} aria-labelledby={titleId} onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><div className="sheet">
+    <div className="between"><h2 id={titleId}>{title}</h2><button className="icon" aria-label="Close" onClick={close}><X size={18}/></button></div>{children}</div></dialog>
 }
 function Customize({me,onSave,busy}){
   const [form,set]=useState(me)
@@ -79,6 +81,7 @@ export default function App(){
 function RoomApp({account,openAccount}){
   const [state,put]=useState(null),[link,setLink]=useState(''),[busy,wait]=useState(''),[error,warn]=useState('')
   const [modal,open]=useState(''),[target,aim]=useState(''),[text,edit]=useState(''),[copied,copy]=useState(false)
+  const [model,setModel]=useState(null)
   const [screen,project]=useState(false),[mobile,tab]=useState('room'),[live,signal]=useState(false),[saved,save]=useState([])
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
   const accountId=account?.id
@@ -171,7 +174,10 @@ function RoomApp({account,openAccount}){
         <div className="between sectionhead"><div><div className="eyebrow"><span className="dot"/>{running?'WORKING':result?'RUN COMPLETE':'TEAM ROOM'}</div><h1>{title}</h1></div>
          <button className="subtle" onClick={()=>open('members')}><Users size={15}/>{bots.length} {bots.length===1?'bot':'bots'}</button></div>
         <section className="stage">
-          <div className="between stagebar"><h3>Active team</h3><button disabled={!!busy||running} className="chip" onClick={volunteer}>{joined?<Check size={14}/>:<Plus size={14}/>}{joined?'Leave team':'Join team'}</button></div>
+          <div className="between stagebar"><h3>Active team</h3><div className="stage-actions">
+            <button className="chip" onClick={()=>open('model')}><Box size={14}/>Create 3D</button>
+            <button disabled={!!busy||running} className="chip" onClick={volunteer}>{joined?<Check size={14}/>:<Plus size={14}/>}{joined?'Leave team':'Join team'}</button>
+          </div></div>
           <div className="team">{roles.map((label,i)=>{
             const b=team[i]||(running?team[i%team.length]:null)
             return <div className="seat" key={label} style={{'--accent':b?.color||'#68786f'}}>
@@ -207,8 +213,9 @@ function RoomApp({account,openAccount}){
       {screen&&<aside className="projectionPanel"><Qr link={link} size={208}/><h2>Scan to join</h2><small>{bots.length} bots in the room</small>{memberList}</aside>}
     </div>
     <nav>{[['room',LayoutGrid,'Room'],['chat',MessageSquare,'Chat'],['bots',Users,'Bots']].map(([key,Icon,t])=><button aria-pressed={mobile===key} key={key} onClick={()=>tab(key)}><Icon size={18}/>{t}</button>)}</nav>
-    {modal&&<Shell title={{members:'Meet the bots',new:'Create room',edit:'Customise your bot',rooms:'Your rooms',invite:'Invite your crew'}[modal]} close={()=>open('')}>
+    {modal&&<Shell title={{members:'Meet the bots',new:'Create room',edit:'Customise your bot',rooms:'Your rooms',invite:'Invite your crew',model:'Create a 3D model'}[modal]} close={()=>open('')} className={modal==='model'?'model-dialog':undefined}>
       {modal==='edit'&&<Customize me={mine} busy={!!busy} onSave={d=>act('profile',d)}/>}
+      {modal==='model'&&<ModelStudio room={state.room} accountId={accountId} bot={mine} model={model} onModel={setModel}/>}
       {modal==='invite'&&<div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={e=>e.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
       {modal==='members'&&memberList}
       {modal==='rooms'&&<div className="roomlist">{saved.map(x=><a href={'/?room='+x.room} key={x.room}>{x.title}<ChevronRight size={16}/></a>)}<button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button></div>}

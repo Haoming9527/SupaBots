@@ -12,6 +12,7 @@ Use **Sign in** to create an email account and keep an account bot across device
 2. Share the invite, or open projector view to keep the QR visible. Join the team from a second device.
 3. Ask a bot why refreshing a full room fails. Try adding an audience case with tabs A, A, A, candidate B and capacity 3.
 4. Run the team. Inspect the execution mode, before and after verdicts and generated patch.
+5. Select **Create 3D**, describe an object, then rotate the generated preview or download a GLB for Blender and other 3D tools.
 
 ## Architecture
 
@@ -19,6 +20,7 @@ Use **Sign in** to create an email account and keep an account bot across device
 - A shared Three.js renderer draws the 3D bots in their saved colors and shows their current mood. Larger bots animate and react to the pointer where motion is enabled. The SVG avatars cover browsers without WebGL2.
 - Supabase Postgres stores a hash of the guest token and keeps profiles, messages and room state in a private schema. The sb_play RPC checks membership, host authority, input limits and a run lease. Supabase Realtime broadcasts opaque revision notifications. The client re-reads its authorised state with polling as a fallback.
 - The original agent harness in lib/engine.mjs works through diagnosis, patch selection, tests and review. A Daytona workspace is provisioned per active team run when configured. Model calls use a server-side relay. No provider keys enter the workspace. Generated code uses a bounded set of validated operations. There is no shell input or arbitrary repository execution.
+- The 3D harness gives the selected room bot a structured tool for composing a model from named meshes. The server validates dimensions, positions and materials before the browser builds the interactive model and exports a GLB. Generation uses the existing Supabase room membership and model budget.
 - With a direct OpenAI key the room supports text, /search and a private short WebRTC voice session. On Vercel, text can also use the deployment OIDC identity and AI Gateway. Without provider access the demo labels rule-based replies and evaluates the original and patched logic locally on the server. Scores are computed from the actual cases.
 - The included DB budget limits aggregate daily model requests. It is a demo guard, not a substitute for provider spending limits or production abuse protection. Room messages are shared. The project is intended for a trusted live demo. Do not paste secrets. A room host can write their own run record through the RPC. The published results are not an independent security attestation.
 

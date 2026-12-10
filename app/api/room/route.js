@@ -2,6 +2,8 @@ import {NextResponse} from 'next/server'
 import {randomBytes} from 'node:crypto'
 import {talk,runTeam} from '../../../lib/engine.mjs'
 import {roomDatabase} from '../../../lib/room-database.mjs'
+import {createModel} from '../../../lib/model-harness.mjs'
+import {openAIConfigured} from '../../../lib/openai-response.mjs'
 export const maxDuration=120
 export const runtime='nodejs'
 const names=['Node','Mochi','Pixel','Kiwi','Biscuit','Nimbus','Cosmo','Tofu','Byte','Lychee','Echo','Bolt','Orbit','Mint','Peach','Boba','Otto','Pepper','Roo','Clover']
@@ -20,7 +22,7 @@ export async function POST(req){
   if (!payload || typeof payload!=='object') return error('Invalid request')
   let {op,room:r,d={}}=payload
   if (!d || typeof d!=='object' || Array.isArray(d)) return error('Invalid request')
-  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer'].includes(op))return error('Unknown action')
+  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer','model'].includes(op))return error('Unknown action')
   if(op==='create') r=randomBytes(8).toString('hex')
   if(typeof r!=='string'||!/^[a-z0-9-]{3,48}$/.test(r))return error('Invalid room')
   const database=roomDatabase(req)
@@ -39,6 +41,18 @@ export async function POST(req){
     } catch { return false }
   }
   try{
+    if(op==='model'){
+      const prompt=typeof d.prompt==='string'?d.prompt.trim():''
+      if(prompt.length<5 || prompt.length>600)return error('Describe your model in 5–600 characters.')
+      const state=await db('state')
+      const bot=state.bots?.find(member=>member.id===state.me)
+      if(!bot)return error('Join the room before creating a 3D model.',403)
+      if(!openAIConfigured())return error('Connect OpenAI to create 3D models.',503)
+      if(!await permit(3))return error('The room’s AI budget is unavailable. Try again later.',429)
+      const model=await createModel({prompt,bot}).catch(()=>null)
+      if(!model)return error('The agent could not finish a 3D model. Try a shorter description.',502)
+      return NextResponse.json({model},{headers:{'Cache-Control':'private, no-store'}})
+    }
     if(op==='join'){
       const j=parseInt(database.token.slice(0,6),16)
       d={owner:String(d.owner||'').trim().slice(0,32),name:names[j%names.length],color:colors[(j>>5)%colors.length]}
