@@ -18,3 +18,32 @@ dialog{background:#171b19;border:1px solid #323a36;color:white;border-radius:18p
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 .switchMobile{display:none}.pMain{top:18%}.pRight{top:25%}.pLeft{top:44%}
 @media(max-width:760px){.switchMobile{display:flex;flex-shrink:0;margin:0 0 12px}.pMain{top:15%}.pLeft{top:42%}.pRight{top:23%}}
+
+.supabot {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  vertical-align: middle;
+}
+
+.supabot > svg,
+.supabot > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  pointer-events: none;
+}
+
+.supabot > svg { overflow: visible; }
+.supabot:not([data-model="ready"]) > canvas { visibility: hidden; }
+.supabot[data-model="ready"] > svg { visibility: hidden; }
+.art .supabot { position: absolute; filter: drop-shadow(0 16px 16px #070d0a77); }
+.brand .supabot { margin-left: -8px; }
+
+@media (max-width: 760px) {
+  .brand .supabot { max-width: 38px; }
+}

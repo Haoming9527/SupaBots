@@ -14,6 +14,7 @@ Join with a name, customise your lightning bot, invite another owner with a QR c
 ## Architecture
 
 - Next.js runs the mobile and desktop interfaces and same-origin API routes. A random 256-bit HttpOnly guest cookie proves ownership. Clearing it loses access to the bot. The name is only a display name.
+- A shared Three.js renderer draws the 3D bots in their saved colors and shows their current mood. Larger bots animate and react to the pointer where motion is enabled. The SVG avatars cover browsers without WebGL2.
 - Supabase Postgres stores a hash of the guest token and keeps profiles, messages and room state in a private schema. The sb_play RPC checks membership, host authority, input limits and a run lease. Supabase Realtime broadcasts opaque revision notifications. The client re-reads its authorised state with polling as a fallback.
 - The original agent harness in lib/engine.mjs works through diagnosis, patch selection, tests and review. A Daytona workspace is provisioned per active team run when configured. Model calls use a server-side relay. No provider keys enter the workspace. Generated code uses a bounded set of validated operations. There is no shell input or arbitrary repository execution.
 - With a direct OpenAI key the room supports text, /search and a private short WebRTC voice session. On Vercel, text can also use the deployment OIDC identity and AI Gateway. Without provider access the demo labels rule-based replies and evaluates the original and patched logic locally on the server. Scores are computed from the actual cases.
@@ -21,7 +22,7 @@ Join with a name, customise your lightning bot, invite another owner with a QR c
 
 ## Development
 
-Use Node 22 or 24. Install dependencies with npm ci. Apply the SQL files in supabase/migrations in order to a fresh Supabase project. Supply the two public Supabase variables in .env.local. Add provider credentials only to server environments.
+Use Node 22 or 24. Install dependencies with `npm ci`. Apply the SQL files in `supabase/migrations` in order to a fresh Supabase project. Copy `.env.example` to `.env` and fill in the two public Supabase settings. Add `OPENAI_API_KEY` locally for agent replies and configure the same variable as a sensitive production setting in Vercel. Keep local env files out of Git.
 
 | Variable | Purpose |
 | --- | --- |

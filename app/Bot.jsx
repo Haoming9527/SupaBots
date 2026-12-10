@@ -1,8 +1,39 @@
 'use client'
 
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 
 export default function Bot({ color = '#3ECF8E', size = 96, mood = 'idle', seed = '', className = '' }) {
+  const display = useRef(null)
+  const model = useRef(null)
+  const appearance = useRef({ color, mood, seed })
+
+  useEffect(() => {
+    appearance.current = { color, mood, seed }
+    model.current?.invalidate()
+  }, [color, mood, seed])
+
+  useEffect(() => {
+    const element = display.current
+    let cancelled = false
+    import('./bot-model').then(({ mountBot }) => {
+      if (!cancelled) model.current = mountBot(element, appearance)
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+      model.current?.dispose()
+      model.current = null
+    }
+  }, [])
+
+  return (
+    <span ref={display} className={`supabot ${className}`} style={{ width: size }} aria-hidden="true">
+      <BotFallback color={color} mood={mood} seed={seed}/>
+      <canvas/>
+    </span>
+  )
+}
+
+function BotFallback({ color, mood, seed }) {
   const id = 'bolt' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const paint = name => 'url(#' + id + name + ')'
   const variant = Array.from(String(seed)).reduce((n, ch) => (n * 31 + ch.codePointAt(0)) >>> 0, 0)
@@ -12,9 +43,8 @@ export default function Bot({ color = '#3ECF8E', size = 96, mood = 'idle', seed 
   const shell = 'M106 17Q119 9 116 24L109 46H128Q149 46 146 65L141 95Q140 103 131 110L83 154Q71 163 74 148L80 125H54Q34 125 37 106L42 77Q43 68 51 60Z'
   const ink = '#0b191d'
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width={size} height={size}
-      aria-hidden="true" focusable="false" className={'supabot ' + className}
-      style={{ color, overflow: 'visible', verticalAlign: 'middle', flexShrink: 0 }}>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="100%" height="100%"
+      focusable="false" style={{ color }}>
       <style>{`
         @keyframes sb-float { 0%,100% {transform:translateY(1px)} 50% {transform:translateY(-4px)} }
         @keyframes sb-blink { 0%,42%,46%,100% {transform:scaleY(1)} 44% {transform:scaleY(.08)} }
