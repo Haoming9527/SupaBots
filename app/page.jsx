@@ -1,6 +1,6 @@
 'use client'
 import {useState,useEffect,useRef,useId} from 'react'
-import {ArrowRight, Plus, Users, Link2, Check, X, Settings2, Send, MessageSquare, Maximize, ArrowUpRight, ChevronDown, ChevronRight, Terminal, UserPlus, AtSign, RefreshCcw, LoaderCircle, Box, Focus, Play, Square, Zap, BookOpen} from 'lucide-react'
+import {ArrowRight, Plus, Users, Link2, Check, X, Settings2, Send, MessageSquare, Maximize, ArrowUpRight, ChevronDown, ChevronRight, Terminal, UserPlus, AtSign, RefreshCcw, LoaderCircle, Box, Focus, Play, Square, Zap, BookOpen, Trash2, Pencil} from 'lucide-react'
 import {QRCodeSVG} from 'qrcode.react'
 import {accountHeaders,browserSupabase} from '../lib/supabase-browser'
 import Account from './Account'
@@ -55,10 +55,10 @@ function Doors({link,state,busy,act,error,account,openAccount,recentRoom}){
         <div className="eyebrow"><span className="dot"/> MULTIPLAYER CODING ROOM</div>
         <h1>Bring your bot.<br/><em>Fix it together.</em></h1>
         <p>{state?.known?'Take your bot into the workshop and fix a bug together.':'Enter your name to get a bot. Team up with friends and fix a bug in a live coding room.'}</p>
-        <form onSubmit={e=>{e.preventDefault();act('join',{owner:name})}}>
+        {link && state?.exists===false ? <a className="landing-reopen" href="/">This room is unavailable. Return home<ArrowRight size={14}/></a> : <form onSubmit={e=>{e.preventDefault();act('join',{owner:name})}}>
           {!state?.known&&busy!=='auth'&&<input autoComplete="given-name" aria-label="Your name" placeholder="Your name" value={name} onChange={e=>setName(e.target.value)} maxLength={32} required/>}
           <button className="primary" disabled={!!busy}>{busy?<><LoaderCircle className="spin" size={16}/>{busy==='auth'?'Checking your bot…':'Opening room…'}</>:<>{state?.known?'Enter room':'Get my bot'} <ArrowRight size={17}/></>}</button>
-        </form>
+        </form>}
         {error?<button className="retry" onClick={()=>location.reload()}><RefreshCcw size={14}/>{error} · Retry</button>:<small>{state?.known?(account?'Your bot is saved to your account.':'Your guest bot is saved on this browser.'):(account?'Give your account bot a name.':'Just a name to join as a guest.')}</small>}
         {!link && recentRoom && <a className="landing-reopen" href={'/?room='+encodeURIComponent(recentRoom.room)}>Reopen {recentRoom.title}<ArrowRight size={14}/></a>}
       </div>
@@ -98,10 +98,32 @@ function RoomApp({account,openAccount}){
   const [creation,setCreation]=useState(null)
   const [selectedId,selectAgent]=useState(null),[live,signal]=useState(false),[saved,save]=useState([])
   const [entryReady,setEntryReady]=useState(false)
+  const [deletion,setDeletion]=useState(null)
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
   const view=useRef(null),agentRequest=useRef(null)
   const accountId=account?.id
   const roomsKey=accountId?'sbRooms:'+accountId:'sbRooms'
+  function cacheRooms(rooms) {
+    save(rooms)
+    try{localStorage.setItem(roomsKey,JSON.stringify(rooms.slice(0,10)))}catch{}
+  }
+
+  async function openRooms() {
+    open('rooms')
+    warn('')
+    try {
+      const headers=await accountHeaders(accountId)
+      const current=getRoom()
+      const result=await postRoom('/api/room',{op:'list-rooms',room:current || legacyRoom},headers)
+      if(Array.isArray(result.rooms)){
+        const currentRoom=result.rooms.find(entry=>entry.room===current)
+        cacheRooms(currentRoom?[currentRoom,...result.rooms.filter(entry=>entry.room!==current)]:result.rooms)
+      }
+    } catch(failure) {
+      warn(failure.message)
+    }
+  }
+
   const read=async(op='state',d={})=>{
     const room=getRoom()
     if(!room && op==='state')return null
@@ -110,6 +132,11 @@ function RoomApp({account,openAccount}){
     const start=!room && op==='join' && !reuse
     const action=reuse?'create':op
     const a=await postRoom(start?'/api/start-room':'/api/room',start?{owner:d.owner}:{room,op:action,d:reuse?{title:'Agent workshop'}:d},headers)
+    if(a.deletedRoom || (op==='state' && state?.room===room && a.exists===false)){
+      cacheRooms(saved.filter(entry=>entry.room!==room))
+      location.replace('/')
+      return a
+    }
     if(a.room && a.room!==room){
       if(action!=='create' && !start)return
       location.assign('/?room='+encodeURIComponent(a.room))
@@ -146,7 +173,17 @@ function RoomApp({account,openAccount}){
           return
         }
         if(!rooms.length)throw lookups[0].reason
-        put({known:rooms.some(entry=>entry.known)})
+        const known=rooms.some(entry=>entry.known)
+        if(known){
+          const listing=await postRoom('/api/room',{op:'list-rooms',room:legacyRoom},headers).catch(()=>null)
+          if(!active)return
+          const first=listing?.rooms?.[0]
+          if(first?.room){
+            location.replace('/?room='+encodeURIComponent(first.room))
+            return
+          }
+        }
+        put({known})
       }
       if(active)setEntryReady(true)
     }
@@ -157,8 +194,8 @@ function RoomApp({account,openAccount}){
   },[account===undefined,roomsKey])
   useEffect(()=>{
     if(!state?.room)return
-    const rooms=[{room:state.room,title:state.title},...saved.filter(x=>x.room!==state.room)].slice(0,10)
-    save(rooms);try{localStorage.setItem(roomsKey,JSON.stringify(rooms))}catch{}
+    const rooms=[{room:state.room,title:state.title,host:state.me===state.host},...saved.filter(x=>x.room!==state.room)]
+    cacheRooms(rooms)
     const client=browserSupabase()
     let timeout
     const ch=client.channel('room-'+state.topic).on('postgres_changes',{event:'*',schema:'public',table:'sb_ticks',filter:'topic=eq.'+state.topic},()=>{
@@ -166,7 +203,7 @@ function RoomApp({account,openAccount}){
     }).subscribe(s=>signal(s==='SUBSCRIBED'))
     window.addEventListener('focus',refresh)
     return()=>{window.removeEventListener('focus',refresh);clearTimeout(timeout);client.removeChannel(ch)}
-  },[state?.room])
+  },[state?.room,state?.title])
   useEffect(()=>{
     if(!state || !getRoom())return
     const id=setInterval(()=>{if(!document.hidden)refresh()},state.running?1400:live?15000:5500)
@@ -181,7 +218,7 @@ function RoomApp({account,openAccount}){
       if(['run','ask'].includes(op))setTimeout(refresh,380)
       const next=await promise
       if(!next)return false
-      if(op==='profile'||op==='create-agent')open('')
+      if(op==='profile'||op==='create-agent'||op==='update-agent'||op==='rename-room')open('')
       if(next.createdAgentId)selectAgent(next.createdAgentId)
       if(op==='say'||op==='ask'){edit('');aim('')}
       return true
@@ -195,6 +232,9 @@ function RoomApp({account,openAccount}){
   if(!mine)return null
 
   const selected=bot(selectedId) || mine
+  const canDelete=entry=>entry?.agent===true && entry.createdBy===me
+  const deletionTarget=bot(deletion?.id)
+  const addressedBot=bot(target)
   const skillEnabled=selected.skills?.includes('impeccable')===true
   const canManageSkills=selected.id===me || selected.createdBy===me
   const isHost=host===me
@@ -224,7 +264,7 @@ function RoomApp({account,openAccount}){
   function sendMessage(event) {
     event.preventDefault()
     const body=text.trim()
-    if(body)act(target?'ask':'say',{body,target:target || null})
+    if(body && (!target || addressedBot))act(target?'ask':'say',{body,target:target || null})
   }
 
   async function createAgent(event) {
@@ -236,6 +276,22 @@ function RoomApp({account,openAccount}){
       agentRequest.current={target:selected.id,prompt,requestId:crypto.randomUUID()}
     }
     if(await act('create-agent',agentRequest.current))agentRequest.current=null
+  }
+
+  function requestDeletion(entry) {
+    setDeletion({id:entry.id,name:entry.name})
+    warn('')
+    open('delete-agent')
+  }
+
+  async function deleteAgent() {
+    if (!canDelete(deletionTarget) || running || busy) return
+    const id=deletionTarget.id
+    if(await act('delete-agent',{target:id})){
+      selectAgent(current=>current===id?me:current)
+      aim(current=>current===id?'':current)
+      open(current=>current==='delete-agent'?'':current)
+    }
   }
 
   async function toggleSkill() {
@@ -267,7 +323,8 @@ function RoomApp({account,openAccount}){
   const panels={
     chat:'Room chat', work:'Workbench', members:'Room agents', 'create-agent':'Create an agent',
     new:'Create room', edit:'Customize my agent', rooms:'Your rooms', invite:'Invite people', model:'Create a 3D model',
-    skills:'Skills for '+selected.name,
+    skills:'Skills for '+selected.name, 'delete-agent':'Delete '+deletion?.name+'?',
+    'edit-agent':'Edit '+selected.name, 'rename-room':'Rename room', 'delete-room':'Delete room?',
   }
 
   return <main className="room-shell">
@@ -277,7 +334,7 @@ function RoomApp({account,openAccount}){
       <div className="room-identity">
         <div className="room-mark" aria-label="SupaBots"><Zap size={19} fill="currentColor"/></div>
         <div className="room-title">
-          <button className="room-switch" aria-label={title+' · Switch rooms'} onClick={()=>open('rooms')}>
+          <button className="room-switch" aria-label={title+' · Manage rooms'} onClick={openRooms}>
             <h1>{title}</h1><ChevronDown size={15}/>
           </button>
           <span className="room-connection"><i data-live={live}/>{live?'Connected':'Syncing room'}</span>
@@ -310,6 +367,10 @@ function RoomApp({account,openAccount}){
           <button className="room-glass" aria-label={'Message '+selected.name} title={'Message '+selected.name} onClick={()=>ask(selected.id)}><MessageSquare size={16}/><span>Message</span></button>
           <button className="room-glass" aria-label={'Ask '+selected.name+' to create an agent'} onClick={()=>open('create-agent')}><Plus size={17}/><span>Agent</span></button>
           <button className="room-glass icon" aria-label={'Skills for '+selected.name} title={'Skills for '+selected.name} onClick={()=>open('skills')}><BookOpen size={16}/></button>
+          {canDelete(selected) && <button className="room-glass icon" aria-label={'Edit '+selected.name}
+            title={'Edit '+selected.name} disabled={!!busy} onClick={()=>open('edit-agent')}><Pencil size={16}/></button>}
+          {canDelete(selected) && <button className="room-glass icon room-delete-icon" aria-label={'Delete '+selected.name}
+            title={'Delete '+selected.name} disabled={!!busy} onClick={()=>requestDeletion(selected)}><Trash2 size={16}/></button>}
         </div>
       </section>
 
@@ -333,6 +394,8 @@ function RoomApp({account,openAccount}){
       modal==='model'?'model-dialog room-dialog':modal==='work'?'room-dialog room-work-dialog':modal==='chat'?'room-dialog room-chat-dialog':'room-dialog'
     }>
       {modal==='edit' && <Customize me={mine} busy={!!busy} onSave={data=>act('profile',data)}/>}
+      {modal==='edit-agent' && canDelete(selected) && <Customize key={selected.id} me={selected} busy={!!busy}
+        onSave={({name,color,personality})=>act('update-agent',{target:selected.id,name,color,personality})}/>}
       {modal==='model' && <ModelStudio room={state.room} accountId={accountId} bot={selected} creation={creation} onCreate={setCreation}/>}
       {modal==='skills' && <div className="room-skill">
         <div><h3>Impeccable {skillEnabled && <Check size={15} aria-label="Enabled"/>}</h3>
@@ -348,6 +411,17 @@ function RoomApp({account,openAccount}){
         </label>
         <button className="primary" disabled={!!busy}>{busy==='create-agent'?<LoaderCircle className="spin" size={16}/>:<Plus size={16}/>}Ask {selected.name} to create it</button>
       </form>}
+      {modal==='delete-agent' && <div className="room-delete-dialog">
+        <p>{deletionTarget?'This removes the bot from the room and work team. Past messages stay in chat.':'This bot has already been removed.'}</p>
+        {running && deletionTarget && <p>Wait until the current run finishes to delete this bot.</p>}
+        <div className="room-delete-actions">
+          <button className="subtle" onClick={()=>open('')}>{deletionTarget && busy!=='delete-agent'?'Cancel':'Close'}</button>
+          {canDelete(deletionTarget) && <button className="room-delete-button" disabled={running || !!busy} onClick={deleteAgent}>
+            {busy==='delete-agent'?<LoaderCircle className="spin" size={15}/>:<Trash2 size={15}/>}
+            {busy==='delete-agent'?'Deleting…':'Delete bot'}
+          </button>}
+        </div>
+      </div>}
       {modal==='invite' && <div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={event=>event.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
       {modal==='members' && <div className="room-roster">{bots.map(entry=><div className="person" key={entry.id}>
         <button className="who" onClick={()=>{selectAgent(entry.id);open('')}} aria-label={'Select '+entry.name}>
@@ -356,15 +430,39 @@ function RoomApp({account,openAccount}){
         </button>
         {isHost && seats.includes(entry.id) && seats[0]!==entry.id && <button className="icon" aria-label={'Move '+entry.name+' to first seat'} disabled={running || !!busy} onClick={()=>act('seat',{id:entry.id})}><ArrowUpRight size={16}/></button>}
         <button className="icon" aria-label={'Message '+entry.name} onClick={()=>ask(entry.id)}><MessageSquare size={16}/></button>
+        {canDelete(entry) && <button className="icon room-delete-icon" aria-label={'Delete '+entry.name} title={'Delete '+entry.name}
+          disabled={!!busy} onClick={()=>requestDeletion(entry)}><Trash2 size={16}/></button>}
       </div>)}</div>}
-      {modal==='rooms' && <div className="roomlist">{saved.map(entry=><a href={'/?room='+entry.room} key={entry.room}>{entry.title}<ChevronRight size={16}/></a>)}<button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button></div>}
+      {modal==='rooms' && <div className="roomlist">
+        {saved.map(entry=><a href={'/?room='+encodeURIComponent(entry.room)} key={entry.room}>{entry.title}<ChevronRight size={16}/></a>)}
+        <button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button>
+        {isHost && <div className="room-delete-actions">
+          <button className="subtle" disabled={!!busy} onClick={()=>open('rename-room')}><Pencil size={15}/>Rename this room</button>
+          <button className="subtle room-delete-icon" disabled={!!busy} onClick={()=>open('delete-room')}><Trash2 size={15}/>Delete this room</button>
+        </div>}
+      </div>}
+      {modal==='rename-room' && isHost && <form className="edit" onSubmit={event=>{event.preventDefault();act('rename-room',{title:event.currentTarget.elements.title.value})}}>
+        <label>Room name<input name="title" autoFocus required maxLength={40} defaultValue={title}/></label>
+        <button className="primary" disabled={running || !!busy}>Save room name</button>
+      </form>}
+      {modal==='delete-room' && isHost && <div className="room-delete-dialog">
+        <p>Delete <strong>{title}</strong> for everyone? This permanently removes its chat, work history, and room-created agents.</p>
+        {running && <p>Wait until the current run finishes.</p>}
+        <div className="room-delete-actions">
+          <button className="subtle" onClick={openRooms}>{busy==='delete-room'?'Close':'Cancel'}</button>
+          <button className="room-delete-button" disabled={running || !!busy} onClick={()=>act('delete-room')}><Trash2 size={15}/>{busy==='delete-room'?'Deleting…':'Delete room'}</button>
+        </div>
+      </div>}
       {modal==='new' && <form className="edit" onSubmit={event=>{event.preventDefault();act('create',{title:event.currentTarget.elements.title.value})}}><label>Room name<input name="title" autoFocus required placeholder="Bug hunters" maxLength={40}/></label><button className="primary" disabled={!!busy}>Create room<ArrowRight size={16}/></button></form>}
       {modal==='work' && <>
         <div className="room-workbench-actions">
           <button className="subtle" disabled={!!busy || running} onClick={()=>act('volunteer')}>{joined?<Check size={15}/>:<Plus size={15}/>} {joined?'Leave work team':'Join work team'}</button>
         </div>
         <Results {...{result,running,extra,events,isHost}} onRun={()=>act('run')} onCancel={()=>act('cancel')} busy={!!busy} onExtra={data=>act('extra',data)}/>
-        {events.length>0 && <div className="timeline"><h3><Terminal size={16}/>Run activity</h3>{events.map((entry,index)=><div key={index}><span style={{color:bot(entry.botId)?.color}}>{bot(entry.botId)?.name}</span> {entry.body}</div>)}</div>}
+        {events.length>0 && <div className="timeline"><h3><Terminal size={16}/>Run activity</h3>{events.map((entry,index)=>{
+          const worker=bot(entry.botId)
+          return <div key={index}><span style={{color:worker?.color || entry.botColor}}>{worker?.name || entry.botName}</span> {entry.body}</div>
+        })}</div>}
       </>}
       {modal==='chat' && <div className="room-chat">
         <div className="feed" ref={feed} aria-label="Messages">
@@ -372,20 +470,22 @@ function RoomApp({account,openAccount}){
           {messages.map(message=>{
             const author=bot(message.from), recipient=bot(message.target), reply=message.kind==='reply'
             const sender=reply?recipient:author
-            return <div className="msg" key={message.id}><span className="room-roster-dot" style={{background:sender?.color}}/>
-              <div><button onClick={()=>sender && ask(sender.id)} style={{color:sender?.color}}>{(reply?sender?.name:sender?.owner) || 'Room'}</button>
-                {message.kind==='ask' && <small>→ {recipient?.name}</small>}<p>{message.body}</p>
+            const senderName=(reply?(sender?.name || message.targetName):(sender?.owner || message.fromName)) || 'Room'
+            const color=sender?.color || (reply?message.targetColor:message.fromColor)
+            return <div className="msg" key={message.id}><span className="room-roster-dot" style={{background:color}}/>
+              <div>{sender?<button onClick={()=>ask(sender.id)} style={{color}}>{senderName}</button>:<span className="room-historical-author" style={{color}}>{senderName}</span>}
+                {message.kind==='ask' && <small>→ {recipient?.name || message.targetName}</small>}<p>{message.body}</p>
               </div>
             </div>
           })}
           {busy==='ask'&&<small role="status">Waiting for a reply…</small>}
         </div>
         <form className="compose" onSubmit={sendMessage}>
-          {target && <button type="button" onClick={()=>aim('')} className="target" aria-label="Clear recipient">@{bot(target)?.name}<X size={13}/></button>}
+          {target && <button type="button" onClick={()=>aim('')} className="target" aria-label="Clear recipient">{addressedBot?'@'+addressedBot.name:'Bot removed'}<X size={13}/></button>}
           <textarea ref={field} aria-label="Message" rows={2} maxLength={500} value={text} onChange={event=>edit(event.target.value)}
             onKeyDown={event=>{if(event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form.requestSubmit()}}}
-            placeholder={target?'Ask '+bot(target)?.name+'…':'Share a clue…'}/>
-          <div className="between"><button type="button" className="mention" onClick={()=>open('members')}><AtSign size={14}/>Choose an agent</button><button className="send" aria-label="Send message" disabled={!!busy || !text.trim()}><Send size={15}/></button></div>
+            placeholder={addressedBot?'Ask '+addressedBot.name+'…':'Share a clue…'}/>
+          <div className="between"><button type="button" className="mention" onClick={()=>open('members')}><AtSign size={14}/>Choose an agent</button><button className="send" aria-label="Send message" disabled={!!busy || !text.trim() || (!!target && !addressedBot)}><Send size={15}/></button></div>
         </form>
       </div>}
       {error && <p role="alert" className="room-dialog-error">{error}</p>}

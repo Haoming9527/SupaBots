@@ -25,7 +25,7 @@ export async function POST(req){
   if (!payload || typeof payload!=='object') return error('Invalid request')
   let {op,room:r,d={}}=payload
   if (!d || typeof d!=='object' || Array.isArray(d)) return error('Invalid request')
-  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer','model','create-agent'].includes(op))return error('Unknown action')
+  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer','model','create-agent','update-agent','delete-agent','list-rooms','rename-room','delete-room'].includes(op))return error('Unknown action')
   if(op==='create') r=randomBytes(8).toString('hex')
   if(typeof r!=='string'||!/^[a-z0-9-]{3,48}$/.test(r))return error('Invalid room')
   const database=roomDatabase(req)
@@ -68,7 +68,15 @@ export async function POST(req){
     const brief=op==='create-agent'?(typeof d.prompt==='string'?d.prompt.trim():''):
       op==='ask'?agentCreationBrief(d.body):null
     let state
-    if(brief!==null){
+    if(op==='delete-agent'){
+      if(typeof d.target!=='string' || !uuid.test(d.target))return error('Choose a room agent first.')
+      state=await roomResponse(await database.deleteAgent(r,d.target),'Agent deletion is unavailable. Check the room database setup.')
+    }else if(op==='update-agent'){
+      if(typeof d.target!=='string' || !uuid.test(d.target))return error('Choose a room agent first.')
+      state=await roomResponse(await database.updateAgent(r,d),'Agent editing is unavailable. Check the room database setup.')
+    }else if(op==='list-rooms'||op==='rename-room'||op==='delete-room'){
+      state=await roomResponse(await database.manageRoom(r,op,d),'Room management is unavailable. Check the room database setup.')
+    }else if(brief!==null){
       if(brief.length<1 || brief.length>500)return error('Describe the new agent in 1–500 characters.')
       if(typeof d.target!=='string' || !uuid.test(d.target))return error('Choose a room agent first.')
       const requestId=d.requestId??randomUUID()

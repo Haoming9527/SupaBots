@@ -190,6 +190,22 @@
 .room-skill p { margin: 8px 0; color: var(--room-muted); }
 .room-skill a { color: var(--room-mint); }
 .room-skill h3 svg { color: var(--room-mint); }
+.room-delete-icon { color: #ffb6aa; }
+.room-delete-icon:hover { color: #ffe0da; background: #50353d; }
+.room-delete-dialog { display: grid; gap: 14px; }
+.room-delete-dialog p { color: var(--room-muted); }
+.room-delete-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.room-delete-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #ffac9b75;
+  border-radius: 8px;
+  color: #ffe4de;
+  background: #713b42;
+  font-weight: 600;
+}
+.room-delete-button:hover { color: white; background: #914653; }
+.room-historical-author { font-size: 13px; font-weight: 600; }
 
 @media (max-width: 760px) { .landing-reopen { margin-inline: auto; } }
 
