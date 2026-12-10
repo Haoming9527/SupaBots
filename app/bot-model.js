@@ -19,8 +19,13 @@ function makeScene() {
 
   light(0xfff7e1, 3, -3, 5, 5)
   light(0x92d8ff, 2.5, 4, 1, -4)
-  const bot = new THREE.Group()
+  const { bot, pose } = createBotModel()
   scene.add(bot)
+  return { camera, pose, scene }
+}
+
+export function createBotModel() {
+  const bot = new THREE.Group()
 
   const enamel = new THREE.MeshPhysicalMaterial({ roughness: 0.29, metalness: 0.16, clearcoat: 0.7 })
   const metal = new THREE.MeshStandardMaterial({ color: 0xb4c8c9, roughness: 0.35, metalness: 0.36 })
@@ -96,13 +101,16 @@ function makeScene() {
   oval(enamel, -0.67, 1.10, -0.12, 0.16, 0.16, 0.16)
   oval(glow, -0.70, 1.14, -0.01, 0.067, 0.067, 0.067)
 
-  for (const side of [-1, 1]) {
+  const legs = [-1, 1].map(side => {
+    const leg = new THREE.Group()
+    bot.add(leg)
     const x = side === -1 ? -0.39 : 0.32
-    tube(joint, [[x, -0.48, -0.08], [x + side * 0.06, -0.78, -0.07], [x + side * 0.08, -0.95, 0.02]], 0.078)
-    const shoe = oval(metal, x + side * 0.09, -1.00, 0.10, 0.23, 0.125, 0.28)
+    tube(joint, [[x, -0.48, -0.08], [x + side * 0.06, -0.78, -0.07], [x + side * 0.08, -0.95, 0.02]], 0.078, leg)
+    const shoe = oval(metal, x + side * 0.09, -1.00, 0.10, 0.23, 0.125, 0.28, leg)
     shoe.rotation.y = side * 0.22
-    oval(joint, x + side * 0.09, -1.077, 0.09, 0.23, 0.049, 0.26)
-  }
+    oval(joint, x + side * 0.09, -1.077, 0.09, 0.23, 0.049, 0.26, leg)
+    return leg
+  })
 
   const hands = [-1, 1].map(side => {
     const arm = new THREE.Group()
@@ -141,6 +149,7 @@ function makeScene() {
     const angle = time / 1000 + (hash % 31) / 7
     const happy = happyMoods.has(mood)
     const active = activeMoods.has(mood)
+    const walking = mood === 'walking' && animated
     const sleeping = mood === 'sleeping'
     const blink = animated && angle % 5.3 > 5.18 && !sleeping
     enamel.color.set(color)
@@ -151,6 +160,16 @@ function makeScene() {
     hands[0].rotation.z = 0.39
     hands[1].rotation.z = happy ? 0.91 : 0.22
     if (animated) hands[1].rotation.z += happy ? Math.sin(angle * 5.5) * 0.26 : Math.sin(angle * 2) * 0.07
+    const stride = walking ? Math.sin(angle * 10) : 0
+    legs[0].position.set(0, Math.max(0, stride) * 0.08, stride * 0.16)
+    legs[1].position.set(0, Math.max(0, -stride) * 0.08, -stride * 0.16)
+    if (walking) {
+      hands[0].rotation.x = stride * 0.47
+      hands[1].rotation.x = -stride * 0.47
+      bot.position.y = Math.abs(stride) * 0.045
+    } else {
+      hands[0].rotation.x = hands[1].rotation.x = 0
+    }
     eyes.scale.y = blink ? 0.13 : 1
     eyes.position.x = active && animated ? Math.sin(angle * 3.1) * 0.042 : 0
     for (const eye of expressions) {
@@ -162,7 +181,7 @@ function makeScene() {
     focused.visible = active
   }
 
-  return { camera, pose, scene }
+  return { bot, pose }
 }
 
 let sharedRenderer

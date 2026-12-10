@@ -1,17 +1,23 @@
 'use client'
 import {useState,useEffect,useRef,useId} from 'react'
-import {ArrowRight,Plus,Users,Link2,Check,X,Settings2,Send,MessageSquare,LayoutGrid,Maximize,Minimize,Radio,ArrowUpRight,ChevronDown,ChevronRight,Copy,Terminal,UserPlus,AtSign,RefreshCcw,LoaderCircle,ScreenShare,Box} from 'lucide-react'
+import {ArrowRight, Plus, Users, Link2, Check, X, Settings2, Send, MessageSquare, Maximize, ArrowUpRight, ChevronDown, ChevronRight, Terminal, UserPlus, AtSign, RefreshCcw, LoaderCircle, Box, Focus, Play, Square, Zap, BookOpen} from 'lucide-react'
 import {QRCodeSVG} from 'qrcode.react'
 import {accountHeaders,browserSupabase} from '../lib/supabase-browser'
 import Account from './Account'
 import Bot from './Bot'
 import ModelStudio from './ModelStudio'
 import Results from './Results'
+import RoomScene from './RoomScene'
 import Voice from './Voice'
-const roles=['Debugger','Engineer','Reviewer']
+import './room.css'
+
+const workLabels = {
+  diagnose: 'Diagnosing', code: 'Editing', test: 'Testing', review: 'Reviewing',
+  working: 'Getting to work', done: 'Work complete', idle: 'Available',
+}
 const swatches=['#3ecf8e','#a28bff','#ff9867','#6bd5ff','#ff80ad','#f2c657']
-const fallback='builder-day'
-const getRoom=()=>new URLSearchParams(location.search).get('room')||fallback
+const getRoom=()=>new URLSearchParams(location.search).get('room')
+const impeccableSource='https://github.com/pbakaus/impeccable/tree/e9580eac6f83f6b290ad8b5e90d853cbbfce2c23'
 const brand=<div className="brand"><Bot size={45} seed="Node"/>SupaBots</div>
 function Qr({link,size=144}){return link?<div className="qr"><QRCodeSVG value={link} size={size} level="M" bgColor="#fff" fgColor="#101613" marginSize={2}/></div>:null}
 function Shell({title,close,children,className}){
@@ -31,7 +37,7 @@ function Customize({me,onSave,busy}){
     <button className="primary" disabled={busy}>Save changes</button>
   </form>
 }
-function Doors({link,state,busy,act,error,account,openAccount}){
+function Doors({link,state,busy,act,error,account,openAccount,recentRoom}){
   const [name,setName]=useState('')
   return <main className="landing">
     <header>{brand}<div className="landingActions"><div className="kicker"><i/> Builder Day <span> / </span> Singapore</div><button className="subtle" onClick={openAccount}>{account?'Account':'Sign in'}</button></div></header>
@@ -45,17 +51,16 @@ function Doors({link,state,busy,act,error,account,openAccount}){
           <button className="primary" disabled={!!busy}>{busy?<LoaderCircle className="spin" size={16}/>:state?.known?'Enter room':'Get my bot'} <ArrowRight size={17}/></button>
         </form>
         {error?<button className="retry" onClick={()=>location.reload()}><RefreshCcw size={14}/>{error} · Retry</button>:<small>{state?.known?(account?'Your bot is saved to your account.':'Your guest bot is saved on this browser.'):(account?'Give your account bot a name.':'Just a name to join as a guest.')}</small>}
+        {!link && recentRoom && <a className="landing-reopen" href={'/?room='+encodeURIComponent(recentRoom.room)}>Reopen {recentRoom.title}<ArrowRight size={14}/></a>}
       </div>
       <div className="poster">
         <div className="posterTitle"><span className="dot"/>{state?.title||'Builder Day SG'}</div>
         <div className="art">
           <div className="orbit o1"/><div className="orbit o2"/><div className="orbit o3"/>
           <span className="spark s1">✦</span><span className="spark s2">✧</span><span className="spark s3">+</span>
-          <Bot seed="Mochi" size="28%" mood="coding" className="pLeft" color="#a28bff"/>
-          <Bot seed="Node" size="49%" mood="happy" className="pMain"/>
-          <Bot seed="Pixel" size="28%" className="pRight" color="#ff9867"/>
+          <Bot seed="Node" size="59%" mood="happy" className="pMain solo"/>
         </div>
-        <div className="scancard"><Qr link={link} size={104}/><div><h3>Scan to join</h3><p>Bring a friend and team up on the same bug.</p><div className="count"><Users size={14}/>{state?.count||0} joined</div></div></div>
+        {link && <div className="scancard"><Qr link={link} size={104}/><div><h3>Scan to join</h3><p>Bring a friend and team up on the same bug.</p><div className="count"><Users size={14}/>{state?.count||0} joined</div></div></div>}
       </div>
     </div>
     <footer><span>⚡ SupaBots</span><span>Built with Supabase</span></footer>
@@ -82,18 +87,22 @@ function RoomApp({account,openAccount}){
   const [state,put]=useState(null),[link,setLink]=useState(''),[busy,wait]=useState(''),[error,warn]=useState('')
   const [modal,open]=useState(''),[target,aim]=useState(''),[text,edit]=useState(''),[copied,copy]=useState(false)
   const [creation,setCreation]=useState(null)
-  const [screen,project]=useState(false),[mobile,tab]=useState('room'),[live,signal]=useState(false),[saved,save]=useState([])
+  const [selectedId,selectAgent]=useState(null),[live,signal]=useState(false),[saved,save]=useState([])
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
+  const view=useRef(null),agentRequest=useRef(null)
   const accountId=account?.id
   const roomsKey=accountId?'sbRooms:'+accountId:'sbRooms'
   const read=async(op='state',d={})=>{
+    const room=getRoom()
+    if(!room && op==='state')return null
     const headers=await accountHeaders(accountId)
-    const res=await fetch('/api/room',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({room:getRoom(),op,d})})
+    const start=!room && op==='join'
+    const res=await fetch(start?'/api/start-room':'/api/room',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(start?{owner:d.owner}:{room,op,d})})
     const a=await res.json()
     if(!res.ok)throw Error(a.error||'Could not open room')
-    if(a.room && a.room!==getRoom()){
-      if(op!=='create')return
-      location.assign('/?room='+a.room)
+    if(a.room && a.room!==room){
+      if(op!=='create' && !start)return
+      location.assign('/?room='+encodeURIComponent(a.room))
       return
     }
     put(old=>old?.rev>a.rev?old:a)
@@ -102,7 +111,8 @@ function RoomApp({account,openAccount}){
   const refresh=async()=>{if(lock.current)return;lock.current=true;try{await read()}catch(e){warn(e.message)}finally{lock.current=false}}
   useEffect(()=>{
     if(account===undefined)return
-    setLink(location.origin+'/?room='+getRoom());refresh()
+    const room=getRoom()
+    setLink(room?location.origin+'/?room='+encodeURIComponent(room):'');refresh()
     try{save(JSON.parse(localStorage.getItem(roomsKey)||'[]'))}catch{}
   },[account===undefined,roomsKey])
   useEffect(()=>{
@@ -122,7 +132,7 @@ function RoomApp({account,openAccount}){
     const id=setInterval(()=>{if(!document.hidden)refresh()},state.running?1400:live?15000:5500)
     return()=>clearInterval(id)
   },[state?.room,state?.running,live,!!state])
-  useEffect(()=>{if(feed.current) feed.current.scrollTop=feed.current.scrollHeight},[state?.messages?.at(-1)?.id,state?.events?.length,mobile,screen])
+  useEffect(()=>{if(feed.current) feed.current.scrollTop=feed.current.scrollHeight},[state?.messages?.at(-1)?.id,modal])
   useEffect(()=>{if(error){const id=setTimeout(()=>warn(''),6000);return()=>clearTimeout(id)}},[error])
   const act=async(op,d={})=>{
     if(busy&&op!=='cancel')return false
@@ -131,97 +141,215 @@ function RoomApp({account,openAccount}){
       if(['run','ask'].includes(op))setTimeout(refresh,380)
       const next=await promise
       if(!next)return false
-      if(op==='profile')open('')
+      if(op==='profile'||op==='create-agent')open('')
+      if(next.createdAgentId)selectAgent(next.createdAgentId)
       if(op==='say'||op==='ask'){edit('');aim('')}
       return true
     }catch(e){warn(e.message);refresh();return false}finally{wait('')}
   }
   const share=async()=>{try{await navigator.clipboard.writeText(link);copy(true);setTimeout(()=>copy(false),1600)}catch{open('invite')}}
-  if(!state?.me)return <Doors link={link} state={state} busy={account===undefined?'auth':busy} act={act} error={error} account={account} openAccount={openAccount}/>
+  if(!state?.me)return <Doors link={link} state={state} busy={account===undefined?'auth':busy} act={act} error={error} account={account} openAccount={openAccount} recentRoom={saved[0]}/>
   const {me,host,bots,title,seats,running,events,result,extra,messages}=state
-  const bot=id=>bots.find(x=>x.id===id)
-  const mine=bot(me),isHost=host===me,joined=seats.includes(me)
-  const team=running&&state.team?.length?state.team:seats.slice(0,3).map(bot)
-  const ask=id=>{open('');aim(id);tab('chat');project(false);setTimeout(()=>field.current?.focus(),120)}
-  const volunteer=()=>act('volunteer')
-  const invite=()=>open('invite')
-  const memberList=<div className="list">{bots.map(b=><div key={b.id} className="person">
-    <button className="who" onClick={()=>ask(b.id)}><Bot size={44} color={b.color} seed={b.id}/>
-      <span><b>{b.name}{b.id===me?' · You':''}</b><small>{b.owner}{b.id===host?' · Host':''}</small></span></button>
-    {isHost&&seats.includes(b.id)&&seats[0]!==b.id&&<button className="icon" title="Move to first seat" aria-label={'Promote '+b.name} disabled={running} onClick={()=>act('seat',{id:b.id})}><ArrowUpRight size={15}/></button>}
-    <button className="icon" title={'Ask '+b.name} aria-label={'Ask '+b.name} onClick={()=>ask(b.id)}><MessageSquare size={15}/></button>
-  </div>)}</div>
-  return <main className={'shell '+(screen?'show ':'')+'tab-'+mobile}>
-    <header>{brand}<div className="divider"/><button aria-label="Switch rooms" className="selectRoom" onClick={()=>open('rooms')}>{title}<ChevronDown size={15}/></button>
-      <div className="grow"/>
-      <button className="icon projection" title="Projector view" aria-label="Projector view" onClick={()=>project(!screen)}>{screen?<Minimize size={18}/>:<ScreenShare size={18}/>}</button>
-      <button className="subtle" onClick={invite}><UserPlus size={15}/>Invite</button>
-      <button className="subtle" onClick={openAccount}>{account?'Account':'Sign in'}</button>
-      <button aria-label="Customize my bot" className="avatar" onClick={()=>open('edit')}><Bot color={mine.color} seed={mine.id} size={36}/></button>
-    </header>
-    <div className="grid">
-      <aside className="sidebar">
-        <button className="subtle switchMobile" onClick={()=>open('rooms')}>Switch rooms <ChevronDown size={15}/></button><div className="sidehead"><h3>My bot</h3><button className="icon" onClick={()=>open('edit')} aria-label="Bot settings"><Settings2 size={15}/></button></div>
-        <div className="myBot"><Bot color={mine.color} size={100} seed={mine.id} mood="happy"/><b>{mine.name}</b><small>{mine.personality}</small>
-          <button className="subtle" onClick={()=>ask(me)}><MessageSquare size={14}/>Ask {mine.name}</button>
-          <Voice bot={mine} enabled={state.voice} accountId={accountId} onError={warn}/>
+  const bot=id=>bots.find(entry=>entry.id===id)
+  const mine=bot(me)
+  if(!mine)return null
+
+  const selected=bot(selectedId) || mine
+  const skillEnabled=selected.skills?.includes('impeccable')===true
+  const canManageSkills=selected.id===me || selected.createdBy===me
+  const isHost=host===me
+  const joined=seats.includes(me)
+  const latest=events.at(-1)
+  const participants=new Set((state.team || []).map(member=>member.id))
+  const stage=running?(workLabels[latest?.step] || 'Starting work'):result?'Work complete':'Ready to start'
+  const activeBot=running?bot(latest?.botId):null
+  const agents=bots.map(entry=>{
+    let mood='idle'
+    if(running && participants.has(entry.id))mood=entry.id===latest?.botId?latest.step:'working'
+    if(!running && result && participants.has(entry.id))mood='done'
+    if(!running && busy==='create-agent' && entry.id===selected.id)mood='code'
+    if(!running && busy==='ask' && entry.id===target)mood='diagnose'
+    return {...entry,mood}
+  })
+  const selectedMood=agents.find(entry=>entry.id===selected.id)?.mood
+  const selectedStatus=busy==='create-agent'?'Creating an agent':workLabels[selectedMood] || workLabels.idle
+
+  function ask(id) {
+    selectAgent(id)
+    aim(id)
+    open('chat')
+    requestAnimationFrame(()=>field.current?.focus())
+  }
+
+  function sendMessage(event) {
+    event.preventDefault()
+    const body=text.trim()
+    if(body)act(target?'ask':'say',{body,target:target || null})
+  }
+
+  async function createAgent(event) {
+    event.preventDefault()
+    const prompt=event.currentTarget.elements.brief.value.trim()
+    if(!prompt)return
+    const previous=agentRequest.current
+    if(!previous || previous.prompt!==prompt || previous.target!==selected.id) {
+      agentRequest.current={target:selected.id,prompt,requestId:crypto.randomUUID()}
+    }
+    if(await act('create-agent',agentRequest.current))agentRequest.current=null
+  }
+
+  async function toggleSkill() {
+    if(busy || !canManageSkills)return
+    wait('skill')
+    warn('')
+    try {
+      const headers=await accountHeaders(accountId)
+      const response=await fetch('/api/agent-skills',{
+        method:'POST', headers:{'content-type':'application/json',...headers},
+        body:JSON.stringify({room:state.room,target:selected.id,skill:'impeccable',enabled:!skillEnabled}),
+      })
+      const outcome=await response.json()
+      if(!response.ok)throw Error(outcome.error || 'Could not update this agent’s skill.')
+      put(previous=>({...previous,bots:previous.bots.map(entry=>entry.id===selected.id?{...entry,skills:outcome.skills}:entry)}))
+      await read()
+    } catch (failure) {
+      warn(failure.message)
+    } finally {
+      wait('')
+    }
+  }
+
+  function fullscreen() {
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+    else document.documentElement.requestFullscreen?.().catch(()=>{})
+  }
+
+  const panels={
+    chat:'Room chat', work:'Workbench', members:'Room agents', 'create-agent':'Create an agent',
+    new:'Create room', edit:'Customize my agent', rooms:'Your rooms', invite:'Invite people', model:'Create a 3D model',
+    skills:'Skills for '+selected.name,
+  }
+
+  return <main className="room-shell">
+    <RoomScene agents={agents} selectedId={selected.id} onSelect={selectAgent} onWork={()=>open('work')} viewRef={view}/>
+
+    <header className="room-top">
+      <div className="room-identity">
+        <div className="room-mark" aria-label="SupaBots"><Zap size={19} fill="currentColor"/></div>
+        <div className="room-title">
+          <button className="room-switch" aria-label={title+' · Switch rooms'} onClick={()=>open('rooms')}>
+            <h1>{title}</h1><ChevronDown size={15}/>
+          </button>
+          <span className="room-connection"><i data-live={live}/>{live?'Connected':'Syncing room'}</span>
         </div>
-        <div className="sidehead"><h3>In this room</h3><span>{bots.length}</span></div>
-        {memberList}
-        <button className="subtle new" onClick={()=>open('new')}><Plus size={15}/>Create room</button>
-      </aside>
-      <div className="work">
-        <div className="between sectionhead"><div><div className="eyebrow"><span className="dot"/>{running?'WORKING':result?'RUN COMPLETE':'TEAM ROOM'}</div><h1>{title}</h1></div>
-         <button className="subtle" onClick={()=>open('members')}><Users size={15}/>{bots.length} {bots.length===1?'bot':'bots'}</button></div>
-        <section className="stage">
-          <div className="between stagebar"><h3>Active team</h3><div className="stage-actions">
-            <button className="chip" onClick={()=>open('model')}><Box size={14}/>Create 3D</button>
-            <button disabled={!!busy||running} className="chip" onClick={volunteer}>{joined?<Check size={14}/>:<Plus size={14}/>}{joined?'Leave team':'Join team'}</button>
-          </div></div>
-          <div className="team">{roles.map((label,i)=>{
-            const b=team[i]||(running?team[i%team.length]:null)
-            return <div className="seat" key={label} style={{'--accent':b?.color||'#68786f'}}>
-              <button className="pad" onClick={b?()=>ask(b.id):joined?invite:volunteer} aria-label={b?'Talk to '+b.name:'Fill seat'}>
-                {b?<Bot color={b.color} seed={b.id} mood={running?'coding':result?'happy':'idle'} size="100%"/>:<span className="empty"><Plus size={23}/></span>}
-              </button>
-              <strong>{b?.name||'Open seat'}</strong><small>{b?b.owner:joined?'Invite a friend':'Bring your bot'}</small><span className="role">{label}</span>
-            </div>})}</div>
-          {!running&&!result&&<div className="caption">{seats.length<3?'One bot can cover multiple roles.':'The first three volunteers take the seats.'}</div>}
-          {result&&!running&&<div className="caption">{result.mode} · {state.team.map(x=>x.owner).join(' + ')}</div>}
-        </section>
-        <Results {...{result,running,extra,events,isHost}} onRun={()=>act('run')} onCancel={()=>act('cancel')} busy={!!busy} onExtra={data=>act('extra',data)}/>
-        {events.length>0&&<div className="timeline"><h3><Terminal size={16}/>Run activity</h3>{events.map((e,i)=><div key={i}><span style={{color:bot(e.botId)?.color}}>{bot(e.botId)?.name}</span> {e.body}</div>)}</div>}
-        <div className="runtime">{live?'Realtime connected':'Syncing room'} · {state.daytona?'Daytona':'Local test runner'} · {state.ai?'OpenAI':state.gateway?'AI Gateway · rules fallback':'Demo rules'}</div>
       </div>
-      <aside className="chat">
-        <div className="sidehead"><h3><MessageSquare size={16}/>Room chat</h3><span>{messages.length}</span></div>
-        <div className="feed" ref={feed}>
-          {!messages.length&&<div className="emptyChat"><Bot seed={mine.id} size={62} color={mine.color}/><h3>Say hi to {mine.name}</h3><p>Ask any bot about the bug or share a clue with the whole team.</p>
-          {['Why does refreshing fail?','What if I open two tabs?'].map(q=><button key={q} onClick={()=>{edit(q);ask(me)}}>{q}<ArrowUpRight size={15}/></button>)}</div>}
-          {messages.map(msg=>{const a=bot(msg.from),b=bot(msg.target),isBot=msg.kind==='reply',sender=isBot?b:a
-            return <div className="msg" key={msg.id}><Bot size={36} color={sender?.color} seed={sender?.id}/>
-              <div><button onClick={()=>ask(sender.id)} style={{color:sender?.color}}>{isBot?b?.name:a?.owner}</button> <small>{isBot?'BOT':msg.kind==='ask'?'→ '+b?.name:''}</small><p>{msg.body}</p></div></div>})}
-          {busy==='ask'&&<small>Waiting for a reply…</small>}
-        </div>
-        <form className="compose" onSubmit={e=>{e.preventDefault();if(text.trim())act(target?'ask':'say',{body:text,target:target||null})}}>
-          {target&&<button type="button" onClick={()=>aim('')} className="target">@{bot(target)?.name}<X size={13}/></button>}
-          <textarea ref={field} rows={2} maxLength={500} value={text} onChange={e=>edit(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form.requestSubmit()}}} placeholder={target?'Ask '+bot(target)?.name+'…':'Share a clue…'}/>
-          <div className="between"><button type="button" className="mention" onClick={()=>open('members')}><AtSign size={14}/>Ask a bot</button><button className="send" aria-label="Send message" disabled={!!busy||!text.trim()}><Send size={15}/></button></div>
-        </form>
-        <div className="scanRow"><button onClick={invite}><Qr link={link} size={66}/></button><div><b>Scan to join</b><button onClick={share}><Copy size={13}/>{copied?'Copied':'Copy link'}</button></div></div>
-      </aside>
-      {screen&&<aside className="projectionPanel"><Qr link={link} size={208}/><h2>Scan to join</h2><small>{bots.length} bots in the room</small>{memberList}</aside>}
+      <div className="room-top-actions" aria-label="Room settings">
+        <button className="room-glass" onClick={()=>open('members')} aria-label={'Room agents ('+bots.length+')'}><Users size={16}/><span>{bots.length}</span></button>
+        <button className="room-glass room-invite" aria-label="Invite people" onClick={()=>open('invite')}><UserPlus size={16}/><span>Invite</span></button>
+        <button className="room-glass room-account" onClick={openAccount}>{account?'Account':'Sign in'}</button>
+        <button className="room-glass icon" aria-label="Customize my agent" title="Customize my agent" onClick={()=>open('edit')}><Settings2 size={17}/></button>
+      </div>
+    </header>
+
+    <div className="room-camera" aria-label="Camera controls">
+      <button className="room-glass icon" aria-label="Reset camera" title="Reset camera" onClick={()=>view.current?.()}><Focus size={17}/></button>
+      <button className="room-glass icon" aria-label="Toggle full screen" title="Toggle full screen" onClick={fullscreen}><Maximize size={16}/></button>
     </div>
-    <nav>{[['room',LayoutGrid,'Room'],['chat',MessageSquare,'Chat'],['bots',Users,'Bots']].map(([key,Icon,t])=><button aria-pressed={mobile===key} key={key} onClick={()=>tab(key)}><Icon size={18}/>{t}</button>)}</nav>
-    {modal&&<Shell title={{members:'Meet the bots',new:'Create room',edit:'Customise your bot',rooms:'Your rooms',invite:'Invite your crew',model:'Create a 3D model'}[modal]} close={()=>open('')} className={modal==='model'?'model-dialog':undefined}>
-      {modal==='edit'&&<Customize me={mine} busy={!!busy} onSave={d=>act('profile',d)}/>}
-      {modal==='model'&&<ModelStudio room={state.room} accountId={accountId} bot={mine} creation={creation} onCreate={setCreation}/>}
-      {modal==='invite'&&<div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={e=>e.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
-      {modal==='members'&&memberList}
-      {modal==='rooms'&&<div className="roomlist">{saved.map(x=><a href={'/?room='+x.room} key={x.room}>{x.title}<ChevronRight size={16}/></a>)}<button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button></div>}
-      {modal==='new'&&<form className="edit" onSubmit={e=>{e.preventDefault();act('create',{title:e.target.elements.title.value})}}><label>Room name<input name="title" autoFocus required placeholder="Bug hunters" maxLength={40}/></label><p>A fresh workspace for the room capacity challenge. Share its QR code to invite teammates.</p><button className="primary" disabled={!!busy}>Create room<ArrowRight size={16}/></button></form>}
-      {error&&<p role="alert">{error}</p>}
+
+    <div className="room-bottom">
+      <section className="room-agent-panel" aria-label="Selected agent">
+        <div className="room-agent-info" style={{'--agent-color':selected.color}}>
+          <span className="room-agent-light" aria-hidden="true"/>
+          <div>
+            <strong>{selected.name}{selected.id===me && <small> · You</small>}</strong>
+            <span className="room-agent-status">{selectedStatus}{selected.specialty && <span> · {selected.specialty}</span>}</span>
+          </div>
+        </div>
+        <div className="room-agent-actions">
+          <Voice bot={selected} enabled={state.voice} accountId={accountId} onError={warn}/>
+          <button className="room-glass" aria-label={'Message '+selected.name} title={'Message '+selected.name} onClick={()=>ask(selected.id)}><MessageSquare size={16}/><span>Message</span></button>
+          <button className="room-glass" aria-label={'Ask '+selected.name+' to create an agent'} onClick={()=>open('create-agent')}><Plus size={17}/><span>Agent</span></button>
+          <button className="room-glass icon" aria-label={'Skills for '+selected.name} title={'Skills for '+selected.name} onClick={()=>open('skills')}><BookOpen size={16}/></button>
+        </div>
+      </section>
+
+      <section className="room-work-panel" aria-label="Room work controls">
+        <div className="room-work-status" role="status">
+          <span className="room-work-signal" data-running={running}/>
+          <div><strong>{stage}</strong>{activeBot && <small>{activeBot.name}</small>}</div>
+        </div>
+        <div className="room-work-actions">
+          <button className="room-glass" onClick={()=>open('work')}><Terminal size={17}/><span>Workbench</span></button>
+          <button className="room-glass" onClick={()=>open('model')}><Box size={17}/><span>Create 3D</span></button>
+          {isHost && <button className="room-run" disabled={!running && (!!busy || !seats.length)} onClick={()=>act(running?'cancel':'run')}>
+            {running?<Square size={14} fill="currentColor"/>:<Play size={14} fill="currentColor"/>}
+            {running?'Stop':result?'Run again':'Start work'}
+          </button>}
+        </div>
+      </section>
+    </div>
+
+    {modal && <Shell title={panels[modal]} close={()=>open('')} className={
+      modal==='model'?'model-dialog room-dialog':modal==='work'?'room-dialog room-work-dialog':modal==='chat'?'room-dialog room-chat-dialog':'room-dialog'
+    }>
+      {modal==='edit' && <Customize me={mine} busy={!!busy} onSave={data=>act('profile',data)}/>}
+      {modal==='model' && <ModelStudio room={state.room} accountId={accountId} bot={selected} creation={creation} onCreate={setCreation}/>}
+      {modal==='skills' && <div className="room-skill">
+        <div><h3>Impeccable {skillEnabled && <Check size={15} aria-label="Enabled"/>}</h3>
+          <p>Use Impeccable’s design guidance in this agent’s replies and model work.</p>
+          <a href={impeccableSource} target="_blank" rel="noreferrer">View skill source<ArrowUpRight size={13}/></a>
+        </div>
+        {canManageSkills?<button className="primary" disabled={!!busy} onClick={toggleSkill}>{busy==='skill'?<LoaderCircle className="spin" size={16}/>:null}{skillEnabled?'Remove skill':'Add skill'}</button>:
+          <small>Only this agent’s owner can change its skills.</small>}
+      </div>}
+      {modal==='create-agent' && <form className="edit room-agent-form" onSubmit={createAgent}>
+        <label>What should the new agent do?
+          <textarea name="brief" autoFocus rows={3} maxLength={500} required placeholder="Create a patient agent who reviews code and suggests edge cases."/>
+        </label>
+        <button className="primary" disabled={!!busy}>{busy==='create-agent'?<LoaderCircle className="spin" size={16}/>:<Plus size={16}/>}Ask {selected.name} to create it</button>
+      </form>}
+      {modal==='invite' && <div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={event=>event.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
+      {modal==='members' && <div className="room-roster">{bots.map(entry=><div className="person" key={entry.id}>
+        <button className="who" onClick={()=>{selectAgent(entry.id);open('')}} aria-label={'Select '+entry.name}>
+          <span className="room-roster-dot" style={{background:entry.color}}/>
+          <span><b>{entry.name}{entry.id===me?' · You':''}</b><small>{entry.specialty || entry.owner}{entry.id===host?' · Host':''}</small></span>
+        </button>
+        {isHost && seats.includes(entry.id) && seats[0]!==entry.id && <button className="icon" aria-label={'Move '+entry.name+' to first seat'} disabled={running || !!busy} onClick={()=>act('seat',{id:entry.id})}><ArrowUpRight size={16}/></button>}
+        <button className="icon" aria-label={'Message '+entry.name} onClick={()=>ask(entry.id)}><MessageSquare size={16}/></button>
+      </div>)}</div>}
+      {modal==='rooms' && <div className="roomlist">{saved.map(entry=><a href={'/?room='+entry.room} key={entry.room}>{entry.title}<ChevronRight size={16}/></a>)}<button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button></div>}
+      {modal==='new' && <form className="edit" onSubmit={event=>{event.preventDefault();act('create',{title:event.currentTarget.elements.title.value})}}><label>Room name<input name="title" autoFocus required placeholder="Bug hunters" maxLength={40}/></label><button className="primary" disabled={!!busy}>Create room<ArrowRight size={16}/></button></form>}
+      {modal==='work' && <>
+        <div className="room-workbench-actions">
+          <button className="subtle" disabled={!!busy || running} onClick={()=>act('volunteer')}>{joined?<Check size={15}/>:<Plus size={15}/>} {joined?'Leave work team':'Join work team'}</button>
+        </div>
+        <Results {...{result,running,extra,events,isHost}} onRun={()=>act('run')} onCancel={()=>act('cancel')} busy={!!busy} onExtra={data=>act('extra',data)}/>
+        {events.length>0 && <div className="timeline"><h3><Terminal size={16}/>Run activity</h3>{events.map((entry,index)=><div key={index}><span style={{color:bot(entry.botId)?.color}}>{bot(entry.botId)?.name}</span> {entry.body}</div>)}</div>}
+      </>}
+      {modal==='chat' && <div className="room-chat">
+        <div className="feed" ref={feed} aria-label="Messages">
+          {!messages.length && <p className="room-chat-empty">Ask an agent about the challenge or ask it to create a specialist.</p>}
+          {messages.map(message=>{
+            const author=bot(message.from), recipient=bot(message.target), reply=message.kind==='reply'
+            const sender=reply?recipient:author
+            return <div className="msg" key={message.id}><span className="room-roster-dot" style={{background:sender?.color}}/>
+              <div><button onClick={()=>sender && ask(sender.id)} style={{color:sender?.color}}>{(reply?sender?.name:sender?.owner) || 'Room'}</button>
+                {message.kind==='ask' && <small>→ {recipient?.name}</small>}<p>{message.body}</p>
+              </div>
+            </div>
+          })}
+          {busy==='ask'&&<small role="status">Waiting for a reply…</small>}
+        </div>
+        <form className="compose" onSubmit={sendMessage}>
+          {target && <button type="button" onClick={()=>aim('')} className="target" aria-label="Clear recipient">@{bot(target)?.name}<X size={13}/></button>}
+          <textarea ref={field} aria-label="Message" rows={2} maxLength={500} value={text} onChange={event=>edit(event.target.value)}
+            onKeyDown={event=>{if(event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form.requestSubmit()}}}
+            placeholder={target?'Ask '+bot(target)?.name+'…':'Share a clue…'}/>
+          <div className="between"><button type="button" className="mention" onClick={()=>open('members')}><AtSign size={14}/>Choose an agent</button><button className="send" aria-label="Send message" disabled={!!busy || !text.trim()}><Send size={15}/></button></div>
+        </form>
+      </div>}
+      {error && <p role="alert" className="room-dialog-error">{error}</p>}
     </Shell>}
-    {error&&!modal&&<button className="toast" onClick={()=>warn('')}>{error}<X size={14}/></button>}
+    {error && !modal && <button className="toast room-toast" onClick={()=>warn('')}><span role="alert">{error}</span><X size={14}/></button>}
   </main>
 }

@@ -43,7 +43,7 @@ export default function ModelStudio({ room, accountId, bot, creation, onCreate }
       const response = await fetch('/api/room', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({ room, op: 'model', d: { prompt } }),
+        body: JSON.stringify({ room, op: 'model', d: { prompt, target: bot.id } }),
         signal: controller.signal,
       })
       const result = await response.json()
