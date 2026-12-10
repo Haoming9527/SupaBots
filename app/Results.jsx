@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   Check, CircleCheck, CircleX, Copy, Download, FileCode2,
-  FlaskConical, LoaderCircle, Play, Plus, Square, X,
+  FlaskConical, LoaderCircle, Play, Plus, Sparkles, Square, X,
 } from "lucide-react";
 import "./results.css";
 
@@ -132,11 +132,27 @@ function CaseForm({ extra, onExtra, close, disabled }) {
   );
 }
 
-export default function Results({ result, running, onExtra, extra, isHost, events, onRun, onCancel, busy }) {
+export default function Results({ result, running, onExtra, extra, isHost, events, onRun, onCancel, onAgentCase, busy }) {
   const [editing, setEditing] = useState(false);
   const [view, setView] = useState("Tests");
+  const [requestingCase, setRequestingCase] = useState(false);
+  const [caseError, setCaseError] = useState("");
   const latest = events?.at(-1);
   const finished = !!result && !running;
+  const caseDisabled = busy || running || requestingCase;
+
+  async function askForCase() {
+    setRequestingCase(true);
+    setCaseError("");
+    try {
+      if (await onAgentCase() === false) setCaseError("Couldn’t save the agent’s case. Try again.");
+    } catch {
+      setCaseError("Couldn’t get a test case from the agent. Try again.");
+    } finally {
+      setRequestingCase(false);
+    }
+  }
+
   return (
     <section className="sbw" aria-label="Coding challenge">
       <div className="sbw-head">
@@ -146,7 +162,7 @@ export default function Results({ result, running, onExtra, extra, isHost, event
         </div>
         {isHost ? running ?
           <button className="sbw-stop" onClick={() => onCancel()}><Square size={12} fill="currentColor"/>Stop</button> :
-          <button className="sbw-primary" disabled={busy} onClick={() => {setView("Tests");onRun();}}>
+          <button className="sbw-primary" disabled={busy || requestingCase} onClick={() => {setView("Tests");onRun();}}>
             <Play size={13} fill="currentColor"/>{result ? "Run again" : "Run team"}
           </button> :
           <small>{running ? "Team running" : "Host controls runs"}</small>}
@@ -165,14 +181,19 @@ export default function Results({ result, running, onExtra, extra, isHost, event
           <Code key={view} value={finished ? (view === "Patch" ? result.after : result.before) : INITIAL_CODE}/>}
       </div>
       {editing && !running ? <CaseForm extra={extra} close={() => setEditing(false)} onExtra={onExtra} disabled={busy}/> :
-        <div className="sbw-foot">
+        <div className="sbw-foot" style={onAgentCase ? { flexWrap: "wrap" } : undefined}>
           <span><FlaskConical size={14}/>{extra ?
             `${running ? "Case" : "Next run"} · [${extra.ids.join(",")}] + ${extra.candidate} · ${extra.limit} seats` :
             "4 test cases"}</span>
-          <button disabled={busy || running} onClick={() => setEditing(true)}>
+          <button disabled={caseDisabled} onClick={() => { setCaseError(""); setEditing(true); }}>
             {!extra && <Plus size={14}/>}{extra ? "Edit case" : "Add test case"}
           </button>
+          {onAgentCase && <button disabled={caseDisabled} onClick={askForCase} aria-live="polite">
+            {requestingCase ? <><LoaderCircle className="spin" size={14}/> Asking agent…</> :
+              <><Sparkles size={14}/> Ask agent for a test case</>}
+          </button>}
         </div>}
+      {caseError && <p role="alert" className="sbw-bad">{caseError}</p>}
     </section>
   );
 }

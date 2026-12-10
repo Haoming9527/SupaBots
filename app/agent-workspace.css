@@ -1,0 +1,33 @@
+.agent-workspace {
+  display: grid;
+  gap: 14px;
+}
+
+.agent-workspace textarea {
+  display: block;
+  margin-top: 7px;
+  resize: vertical;
+}
+
+.agent-workspace .primary { justify-self: start; align-self: flex-start; }
+.agent-workspace-activity { min-width: 0; }
+.agent-workspace-activity ol { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.agent-workspace-activity li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.agent-workspace-activity li span { min-width: 0; overflow-wrap: anywhere; }
+.agent-workspace-activity small { flex-shrink: 0; }
+.agent-workspace-activity small[data-status='running'] { color: var(--green); }
+.agent-workspace-activity small[data-status='failed'] { color: #ffad91; }
+.agent-workspace-result { display: grid; gap: 8px; }
+.agent-workspace-result p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-workspace-result ul { display: grid; gap: 6px; list-style: none; margin: 5px 0 0; padding: 0; }
+.agent-workspace-result li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+
+.agent-workspace-result code { min-width: 0; overflow-wrap: anywhere; }
+.agent-workspace-result .subtle { flex-shrink: 0; }

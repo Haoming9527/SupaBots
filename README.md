@@ -13,6 +13,7 @@ Use **Sign in** to create an email account and keep an account bot across device
 3. Ask your agent to create a specialist, or select **Agent** and describe the role. Use **Skills** on an agent you control to add Impeccable design guidance.
 4. Select **Start work** to watch the agents move between tasks. Open **Workbench** to see the test cases, verdicts and patch.
 5. Select **Create 3D**, describe an object, then rotate the generated preview or download a GLB for Blender and other 3D tools.
+6. In **Workbench**, assign a task to an agent, watch its tool calls, and download its changed files. You can also ask the selected agent to suggest a test case, then run the team to check it.
 
 ## Architecture
 

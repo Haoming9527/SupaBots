@@ -6,6 +6,7 @@ import {accountHeaders,browserSupabase} from '../lib/supabase-browser'
 import Account from './Account'
 import Bot from './Bot'
 import ModelStudio from './ModelStudio'
+import AgentWorkspace from './AgentWorkspace'
 import Results from './Results'
 import RoomScene from './RoomScene'
 import Voice from './Voice'
@@ -455,10 +456,19 @@ function RoomApp({account,openAccount}){
       </div>}
       {modal==='new' && <form className="edit" onSubmit={event=>{event.preventDefault();act('create',{title:event.currentTarget.elements.title.value})}}><label>Room name<input name="title" autoFocus required placeholder="Bug hunters" maxLength={40}/></label><button className="primary" disabled={!!busy}>Create room<ArrowRight size={16}/></button></form>}
       {modal==='work' && <>
+        <section className="room-workspace" aria-label="Assign a workspace task">
+          <label className="room-work-agent">Assign a task to
+            <select value={selected.id} onChange={event=>selectAgent(event.target.value)}>
+              {bots.map(entry=><option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            </select>
+          </label>
+          <AgentWorkspace key={selected.id} room={state.room} bot={selected} accountId={accountId}/>
+        </section>
         <div className="room-workbench-actions">
           <button className="subtle" disabled={!!busy || running} onClick={()=>act('volunteer')}>{joined?<Check size={15}/>:<Plus size={15}/>} {joined?'Leave work team':'Join work team'}</button>
         </div>
-        <Results {...{result,running,extra,events,isHost}} onRun={()=>act('run')} onCancel={()=>act('cancel')} busy={!!busy} onExtra={data=>act('extra',data)}/>
+        <Results {...{result,running,extra,events,isHost}} onRun={()=>act('run')} onCancel={()=>act('cancel')} busy={!!busy}
+          onExtra={data=>act('extra',data)} onAgentCase={()=>act('agent-test-case',{target:selected.id})}/>
         {events.length>0 && <div className="timeline"><h3><Terminal size={16}/>Run activity</h3>{events.map((entry,index)=>{
           const worker=bot(entry.botId)
           return <div key={index}><span style={{color:worker?.color || entry.botColor}}>{worker?.name || entry.botName}</span> {entry.body}</div>

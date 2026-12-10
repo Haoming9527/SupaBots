@@ -6,12 +6,34 @@ import {createModel} from '../../../lib/model-harness.mjs'
 import {buildInDaytona} from '../../../lib/daytona-model.mjs'
 import {openAIConfigured} from '../../../lib/openai-response.mjs'
 import {agentCreationBrief,designAgent} from '../../../lib/agent-creation.mjs'
+import {agentModel} from '../../../lib/agent-model.mjs'
+import {runAgentWorkspace} from '../../../lib/agent-workspace.mjs'
+import {generateAgentTestCase} from '../../../lib/agent-test-case.mjs'
 export const maxDuration=180
 export const runtime='nodejs'
 const names=['Node','Mochi','Pixel','Kiwi','Biscuit','Nimbus','Cosmo','Tofu','Byte','Lychee','Echo','Bolt','Orbit','Mint','Peach','Boba','Otto','Pepper','Roo','Clover']
 const colors=['#3ecf8e','#a28bff','#ff9867','#6bd5ff','#ff80ad','#f2c657']
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 function error(message,status=400){return NextResponse.json({error:message},{status})}
+function workspaceStream({model,bot,prompt,requestSignal}){
+  const encoder=new TextEncoder()
+  const stop=new AbortController()
+  const signal=AbortSignal.any([requestSignal,stop.signal])
+  const stream=new ReadableStream({
+    start(controller){
+      const send=event=>{
+        if(!signal.aborted)controller.enqueue(encoder.encode(JSON.stringify(event)+'\n'))
+      }
+      send({type:'event',tool:'workspace',label:'Opening Daytona',status:'running'})
+      runAgentWorkspace({model,bot,prompt,signal,onEvent:send}).then(result=>{
+        send({type:'result',...result})
+      }).catch(()=>send({type:'error',error:'The agent workspace could not finish. Try again.'}))
+        .finally(()=>{if(!stop.signal.aborted)controller.close()})
+    },
+    cancel(){stop.abort()},
+  })
+  return new Response(stream,{headers:{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'private, no-store, no-transform'}})
+}
 function safeResult(res){
   return res && typeof res.before==='string'&&typeof res.after==='string'&&typeof res.mode==='string'&&typeof res.summary==='string'&&Array.isArray(res.cases)&&res.cases.length<=5&&res.cases.every(x=>x&&typeof x.name==='string'&&['before','after','expected'].every(k=>typeof x[k]==='boolean'))?res:null
 }
@@ -25,7 +47,7 @@ export async function POST(req){
   if (!payload || typeof payload!=='object') return error('Invalid request')
   let {op,room:r,d={}}=payload
   if (!d || typeof d!=='object' || Array.isArray(d)) return error('Invalid request')
-  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer','model','create-agent','update-agent','delete-agent','list-rooms','rename-room','delete-room'].includes(op))return error('Unknown action')
+  if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer','model','create-agent','update-agent','delete-agent','list-rooms','rename-room','delete-room','workspace','agent-test-case'].includes(op))return error('Unknown action')
   if(op==='create') r=randomBytes(8).toString('hex')
   if(typeof r!=='string'||!/^[a-z0-9-]{3,48}$/.test(r))return error('Invalid room')
   const database=roomDatabase(req)
@@ -44,6 +66,30 @@ export async function POST(req){
     } catch { return false }
   }
   try{
+    if(op==='workspace' || op==='agent-test-case'){
+      if(typeof d.target!=='string' || !uuid.test(d.target))return error('Choose a room agent first.')
+      const state=await db('state')
+      if(!state.me)return error('Join the room to use an agent.',403)
+      const bot=state.bots?.find(entry=>entry.id===d.target.toLowerCase())
+      if(!bot)return error('Choose a room agent first.')
+      const model=agentModel()
+      if(!model)return error('Connect OpenAI to use this feature.',503)
+
+      if(op==='workspace'){
+        const prompt=typeof d.prompt==='string'?d.prompt.trim():''
+        if(!prompt || prompt.length>2000)return error('Describe the task in 1–2,000 characters.')
+        if(!process.env.DAYTONA_API_KEY)return error('Configure Daytona to open an agent workspace.',503)
+        if(!await permit(6))return error('The room’s AI budget is unavailable. Try again later.',429)
+        return workspaceStream({model,bot,prompt,requestSignal:req.signal})
+      }
+
+      if(state.running)return error('Wait until the current run finishes.')
+      if(!await permit(1))return error('The room’s AI budget is unavailable. Try again later.',429)
+      const example=await generateAgentTestCase(model,bot).catch(()=>null)
+      if(!example)return error('The agent could not create a test case. Try again.',502)
+      d=example
+      op='extra'
+    }
     if(op==='model'){
       const prompt=typeof d.prompt==='string'?d.prompt.trim():''
       if(prompt.length<5 || prompt.length>600)return error('Describe your model in 5–600 characters.')

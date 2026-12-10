@@ -176,6 +176,9 @@
 .room-shell .room-work-dialog { width: min(740px, 94vw); }
 .room-shell .room-chat-dialog { width: min(510px, 94vw); }
 .room-workbench-actions { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.room-workspace { display: grid; gap: 10px; margin-bottom: 16px; }
+.room-work-agent { display: flex; align-items: center; gap: 9px; }
+.room-work-agent select { max-width: 65%; background: #223446; color: inherit; padding: 6px 10px; border: 1px solid var(--room-edge); border-radius: 7px; }
 .room-chat { display: flex; flex-direction: column; gap: 12px; }
 .room-chat .feed { max-height: min(47vh, 430px); }
 .room-chat-empty { padding: 8px 0 16px; color: #a9becc; }
