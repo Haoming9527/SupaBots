@@ -17,8 +17,17 @@ const workLabels = {
 }
 const swatches=['#3ecf8e','#a28bff','#ff9867','#6bd5ff','#ff80ad','#f2c657']
 const getRoom=()=>new URLSearchParams(location.search).get('room')
+const legacyRoom='builder-day'
 const impeccableSource='https://github.com/pbakaus/impeccable/tree/e9580eac6f83f6b290ad8b5e90d853cbbfce2c23'
 const brand=<div className="brand"><Bot size={45} seed="Node"/>SupaBots</div>
+
+async function postRoom(path, body, headers) {
+  const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body)})
+  const state=await response.json()
+  if(!response.ok)throw Error(state.error||'Could not open room')
+  return state
+}
+
 function Qr({link,size=144}){return link?<div className="qr"><QRCodeSVG value={link} size={size} level="M" bgColor="#fff" fgColor="#101613" marginSize={2}/></div>:null}
 function Shell({title,close,children,className}){
   const ref=useRef(null)
@@ -45,10 +54,10 @@ function Doors({link,state,busy,act,error,account,openAccount,recentRoom}){
       <div className="intro">
         <div className="eyebrow"><span className="dot"/> MULTIPLAYER CODING ROOM</div>
         <h1>Bring your bot.<br/><em>Fix it together.</em></h1>
-        <p>Enter your name to get a bot. Team up with friends and fix a bug in a live coding room.</p>
+        <p>{state?.known?'Take your bot into the workshop and fix a bug together.':'Enter your name to get a bot. Team up with friends and fix a bug in a live coding room.'}</p>
         <form onSubmit={e=>{e.preventDefault();act('join',{owner:name})}}>
-          {!state?.known&&<input autoComplete="given-name" aria-label="Your name" placeholder="Your name" value={name} onChange={e=>setName(e.target.value)} maxLength={32} required/>}
-          <button className="primary" disabled={!!busy}>{busy?<LoaderCircle className="spin" size={16}/>:state?.known?'Enter room':'Get my bot'} <ArrowRight size={17}/></button>
+          {!state?.known&&busy!=='auth'&&<input autoComplete="given-name" aria-label="Your name" placeholder="Your name" value={name} onChange={e=>setName(e.target.value)} maxLength={32} required/>}
+          <button className="primary" disabled={!!busy}>{busy?<><LoaderCircle className="spin" size={16}/>{busy==='auth'?'Checking your bot…':'Opening room…'}</>:<>{state?.known?'Enter room':'Get my bot'} <ArrowRight size={17}/></>}</button>
         </form>
         {error?<button className="retry" onClick={()=>location.reload()}><RefreshCcw size={14}/>{error} · Retry</button>:<small>{state?.known?(account?'Your bot is saved to your account.':'Your guest bot is saved on this browser.'):(account?'Give your account bot a name.':'Just a name to join as a guest.')}</small>}
         {!link && recentRoom && <a className="landing-reopen" href={'/?room='+encodeURIComponent(recentRoom.room)}>Reopen {recentRoom.title}<ArrowRight size={14}/></a>}
@@ -88,6 +97,7 @@ function RoomApp({account,openAccount}){
   const [modal,open]=useState(''),[target,aim]=useState(''),[text,edit]=useState(''),[copied,copy]=useState(false)
   const [creation,setCreation]=useState(null)
   const [selectedId,selectAgent]=useState(null),[live,signal]=useState(false),[saved,save]=useState([])
+  const [entryReady,setEntryReady]=useState(false)
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
   const view=useRef(null),agentRequest=useRef(null)
   const accountId=account?.id
@@ -96,14 +106,14 @@ function RoomApp({account,openAccount}){
     const room=getRoom()
     if(!room && op==='state')return null
     const headers=await accountHeaders(accountId)
-    const start=!room && op==='join'
-    const res=await fetch(start?'/api/start-room':'/api/room',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(start?{owner:d.owner}:{room,op,d})})
-    const a=await res.json()
-    if(!res.ok)throw Error(a.error||'Could not open room')
+    const reuse=!room && op==='join' && state?.known
+    const start=!room && op==='join' && !reuse
+    const action=reuse?'create':op
+    const a=await postRoom(start?'/api/start-room':'/api/room',start?{owner:d.owner}:{room,op:action,d:reuse?{title:'Agent workshop'}:d},headers)
     if(a.room && a.room!==room){
-      if(op!=='create' && !start)return
+      if(action!=='create' && !start)return
       location.assign('/?room='+encodeURIComponent(a.room))
-      return
+      return a
     }
     put(old=>old?.rev>a.rev?old:a)
     return a
@@ -112,8 +122,38 @@ function RoomApp({account,openAccount}){
   useEffect(()=>{
     if(account===undefined)return
     const room=getRoom()
-    setLink(room?location.origin+'/?room='+encodeURIComponent(room):'');refresh()
-    try{save(JSON.parse(localStorage.getItem(roomsKey)||'[]'))}catch{}
+    let recent=[]
+    try{
+      const stored=JSON.parse(localStorage.getItem(roomsKey)||'[]')
+      if(Array.isArray(stored))recent=stored.filter(entry=>typeof entry?.room==='string'&&/^[a-z0-9-]{3,48}$/.test(entry.room)).slice(0,10)
+    }catch{}
+    save(recent)
+
+    let active=true
+    async function enter() {
+      if(room){
+        setLink(location.origin+'/?room='+encodeURIComponent(room))
+        await refresh()
+      }else{
+        const candidates=[...new Set([...recent.slice(0,3).map(entry=>entry.room),legacyRoom])]
+        const headers=await accountHeaders(accountId)
+        const lookups=await Promise.allSettled(candidates.map(room=>postRoom('/api/room',{op:'state',room},headers)))
+        if(!active)return
+        const rooms=lookups.flatMap(lookup=>lookup.status==='fulfilled'?[lookup.value]:[])
+        const previous=rooms.find(entry=>entry.me && candidates.includes(entry.room))
+        if(previous){
+          location.replace('/?room='+encodeURIComponent(previous.room))
+          return
+        }
+        if(!rooms.length)throw lookups[0].reason
+        put({known:rooms.some(entry=>entry.known)})
+      }
+      if(active)setEntryReady(true)
+    }
+    enter().catch(failure=>{
+      if(active){warn(failure?.message||'Could not check for your bot. Please retry.');setEntryReady(true)}
+    })
+    return()=>{active=false}
   },[account===undefined,roomsKey])
   useEffect(()=>{
     if(!state?.room)return
@@ -128,7 +168,7 @@ function RoomApp({account,openAccount}){
     return()=>{window.removeEventListener('focus',refresh);clearTimeout(timeout);client.removeChannel(ch)}
   },[state?.room])
   useEffect(()=>{
-    if(!state)return
+    if(!state || !getRoom())return
     const id=setInterval(()=>{if(!document.hidden)refresh()},state.running?1400:live?15000:5500)
     return()=>clearInterval(id)
   },[state?.room,state?.running,live,!!state])
@@ -148,7 +188,7 @@ function RoomApp({account,openAccount}){
     }catch(e){warn(e.message);refresh();return false}finally{wait('')}
   }
   const share=async()=>{try{await navigator.clipboard.writeText(link);copy(true);setTimeout(()=>copy(false),1600)}catch{open('invite')}}
-  if(!state?.me)return <Doors link={link} state={state} busy={account===undefined?'auth':busy} act={act} error={error} account={account} openAccount={openAccount} recentRoom={saved[0]}/>
+  if(!state?.me)return <Doors link={link} state={state} busy={entryReady?busy:'auth'} act={act} error={error} account={account} openAccount={openAccount} recentRoom={saved[0]}/>
   const {me,host,bots,title,seats,running,events,result,extra,messages}=state
   const bot=id=>bots.find(entry=>entry.id===id)
   const mine=bot(me)
