@@ -43,7 +43,11 @@ dialog{background:#171b19;border:1px solid #323a36;color:white;border-radius:18p
 .supabot[data-model="ready"] > svg { visibility: hidden; }
 .art .supabot { position: absolute; filter: drop-shadow(0 16px 16px #070d0a77); }
 .brand .supabot { margin-left: -8px; }
+.landingActions { display: flex; align-items: center; gap: 14px; }
+.account p { overflow-wrap: anywhere; }
+.account .subtle { align-self: stretch; }
 
 @media (max-width: 760px) {
   .brand .supabot { max-width: 38px; }
+  .landingActions .kicker { display: none; }
 }

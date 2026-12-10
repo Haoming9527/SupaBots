@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { roomDatabase } from '../../../lib/room-database.mjs'
 
 export const runtime = 'nodejs'
 export const maxDuration = 25
@@ -11,9 +12,9 @@ export async function POST(request) {
   if (!origin || origin !== url.origin) return fail('Use the room on its original site.', 403)
   const key = process.env.OPENAI_API_KEY
   if (!key) return fail('Live voice is unavailable.', 503)
-  const t = request.cookies.get('sb_guest')?.value
+  const database = roomDatabase(request)
   const room = url.searchParams.get('room') || 'builder-day'
-  if (!t || room.length > 100) return fail('Join a room before using voice.', 401)
+  if (!database?.knownIdentity || !/^[a-z0-9-]{3,48}$/.test(room)) return fail('Join a room before using voice.', 401)
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/sdp')
     return fail('Expected an audio offer.', 415)
   if (Number(request.headers.get('content-length')) > 65536) return fail('Audio offer too large.', 413)
@@ -23,21 +24,14 @@ export async function POST(request) {
 
   try {
     // Only the room service can choose the caller's bot. No client profile is trusted.
-    const roomResponse = await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/rpc/sb_play', {
-      method:'POST', cache:'no-store', signal:AbortSignal.timeout(5000),
-      headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, 'Content-Type':'application/json'},
-      body:JSON.stringify({t,r:room,op:'voice',d:{}})
-    })
+    const roomResponse = await database.room(room, 'voice', {}, 5000)
+    if (roomResponse.status===401 || roomResponse.status===403) return fail('Sign in again to use voice.', 401)
     if (!roomResponse.ok) return fail('Rejoin the room or wait before calling again.', 429)
     const state = await roomResponse.json()
     const bot = state?.bots?.find(b=>b.id===state.me)
     if (!bot) return fail('Join the room with your bot first.', 403)
 
-    const budget=await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/rpc/sb_budget',{
-      method:'POST',cache:'no-store',signal:AbortSignal.timeout(4000),
-      headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({t,r:room,units:10})
-    })
+    const budget=await database.budget(room, 10)
     if(!budget.ok || await budget.json()!==true) return fail('The call budget is unavailable.',429)
 
     const model = process.env.OPENAI_REALTIME_MODEL || 'gpt-live-1.1'

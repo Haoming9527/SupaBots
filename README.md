@@ -4,6 +4,8 @@
 
 Join with a name, customise your lightning bot, invite another owner with a QR code and solve a small membership bug together. Each volunteer can bring a bot to the three-seat team. The host starts or cancels a run. Any participant can add a test case, chat with a bot, copy the patch or download the changed JavaScript function.
 
+Use **Sign in** to create an email account and keep an account bot across devices. A guest bot stays on the browser where it was created.
+
 ## Running the demo
 
 1. Join first to host the shared room. If a host already exists, create a fresh room from the sidebar or Bots tab.
@@ -13,7 +15,7 @@ Join with a name, customise your lightning bot, invite another owner with a QR c
 
 ## Architecture
 
-- Next.js runs the mobile and desktop interfaces and same-origin API routes. A random 256-bit HttpOnly guest cookie proves ownership. Clearing it loses access to the bot. The name is only a display name.
+- Next.js runs the mobile and desktop interfaces and same-origin API routes. A random HttpOnly cookie proves ownership for guests. Supabase Auth verifies account sessions and maps each account to its room identity in a private table. Account and guest profiles are independent.
 - A shared Three.js renderer draws the 3D bots in their saved colors and shows their current mood. Larger bots animate and react to the pointer where motion is enabled. The SVG avatars cover browsers without WebGL2.
 - Supabase Postgres stores a hash of the guest token and keeps profiles, messages and room state in a private schema. The sb_play RPC checks membership, host authority, input limits and a run lease. Supabase Realtime broadcasts opaque revision notifications. The client re-reads its authorised state with polling as a fallback.
 - The original agent harness in lib/engine.mjs works through diagnosis, patch selection, tests and review. A Daytona workspace is provisioned per active team run when configured. Model calls use a server-side relay. No provider keys enter the workspace. Generated code uses a bounded set of validated operations. There is no shell input or arbitrary repository execution.
@@ -23,6 +25,8 @@ Join with a name, customise your lightning bot, invite another owner with a QR c
 ## Development
 
 Use Node 22 or 24. Install dependencies with `npm ci`. Apply the SQL files in `supabase/migrations` in order to a fresh Supabase project. Copy `.env.example` to `.env` and fill in the two public Supabase settings. Add `OPENAI_API_KEY` locally for agent replies and configure the same variable as a sensitive production setting in Vercel. Keep local env files out of Git.
+
+Enable the Supabase email provider and allow the application origin in Auth URL Configuration. Supabase requires custom SMTP to send signup confirmations to addresses outside the Supabase team.
 
 | Variable | Purpose |
 | --- | --- |

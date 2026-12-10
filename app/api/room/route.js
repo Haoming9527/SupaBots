@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server'
 import {randomBytes} from 'node:crypto'
 import {talk,runTeam} from '../../../lib/engine.mjs'
+import {roomDatabase} from '../../../lib/room-database.mjs'
 export const maxDuration=120
 export const runtime='nodejs'
 const names=['Node','Mochi','Pixel','Kiwi','Biscuit','Nimbus','Cosmo','Tofu','Byte','Lychee','Echo','Bolt','Orbit','Mint','Peach','Boba','Otto','Pepper','Roo','Clover']
@@ -14,34 +15,32 @@ export async function POST(req){
   if(!req.headers.get('content-type')?.includes('application/json'))return error('Use JSON')
   const text=await req.text()
   if(text.length>4000)return error('Message too long')
-  const payload=JSON.parse(text||'{}')
+  let payload
+  try { payload=JSON.parse(text||'{}') } catch { return error('Invalid JSON') }
+  if (!payload || typeof payload!=='object') return error('Invalid request')
   let {op,room:r,d={}}=payload
+  if (!d || typeof d!=='object' || Array.isArray(d)) return error('Invalid request')
   if(!['join','say','ask','state','extra','create','run','cancel','seat','profile','volunteer'].includes(op))return error('Unknown action')
   if(op==='create') r=randomBytes(8).toString('hex')
   if(typeof r!=='string'||!/^[a-z0-9-]{3,48}$/.test(r))return error('Invalid room')
-  const token=req.cookies.get('sb_guest')?.value
-  const t=/^[a-f0-9]{64}$/.test(token||'')?token:randomBytes(32).toString('hex')
+  const database=roomDatabase(req)
+  if (!database) return error('Sign in again to continue.',401)
   const db=async (action,input={})=>{
-    const response=await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/rpc/sb_play',{
-      method:'POST',headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-      cache:'no-store',body:JSON.stringify({t,r,op:action,d:input}),signal:AbortSignal.timeout(12500)
-    })
+    const response=await database.room(r,action,input)
+    if (response.status===401 || response.status===403) throw Object.assign(new Error('Sign in again to continue.'),{status:401})
     const data=await response.json()
     if(!response.ok)throw Error(data?.code==='P0001'?data.message:'Could not open room. Please retry.')
     return data
   }
   async function permit(units){
     try {
-      const res=await fetch(process.env.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/rpc/sb_budget',{
-        method:'POST',headers:{apikey:process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json'},
-        body:JSON.stringify({t,r,units}),cache:'no-store',signal:AbortSignal.timeout(4000)
-      })
+      const res=await database.budget(r,units)
       return res.ok && (await res.json())===true
     } catch { return false }
   }
   try{
     if(op==='join'){
-      const j=parseInt(t.slice(0,6),16)
+      const j=parseInt(database.token.slice(0,6),16)
       d={owner:String(d.owner||'').trim().slice(0,32),name:names[j%names.length],color:colors[(j>>5)%colors.length]}
     }
     let state=await db(op,d)
@@ -75,9 +74,9 @@ export async function POST(req){
       state.daytona=!!process.env.DAYTONA_API_KEY
     }
     const res=NextResponse.json(state,{headers:{'Cache-Control':'private, no-store'}})
-    if(token!==t && op==='join')res.cookies.set('sb_guest',t,{path:'/',httpOnly:true,sameSite:'lax',secure:process.env.VERCEL==='1',maxAge:2592000})
+    if(database.setGuestCookie && op==='join')res.cookies.set('sb_guest',database.token,{path:'/',httpOnly:true,sameSite:'lax',secure:process.env.VERCEL==='1',maxAge:2592000})
     return res
   }catch(e){
-    return error(e.message==='fetch failed'||e.name==='TimeoutError'?'Connection interrupted. Try again.':e.message.slice(0,130))
+    return error(e.message==='fetch failed'||e.name==='TimeoutError'?'Connection interrupted. Try again.':e.message.slice(0,130),e.status||400)
   }
 }

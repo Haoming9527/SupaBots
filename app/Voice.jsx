@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState} from 'react'
 import {Mic, PhoneOff} from 'lucide-react'
+import {accountHeaders} from '../lib/supabase-browser'
 
 function dispose(call) {
   if (!call) return
@@ -29,7 +30,7 @@ function gather(peer) {
   })
 }
 
-export default function Voice({bot,enabled,onError}) {
+export default function Voice({bot,enabled,accountId,onError}) {
   const current=useRef(null)
   const [active,setActive]=useState(false)
   useEffect(()=>{
@@ -95,8 +96,9 @@ export default function Voice({bot,enabled,onError}) {
       await gather(peer)
       if (current.current!==call) return
       const room=new URLSearchParams(location.search).get('room') || 'builder-day'
+      const headers=await accountHeaders(accountId)
       const response=await fetch('/api/voice?room='+encodeURIComponent(room),{
-        method:'POST',headers:{'Content-Type':'application/sdp'},
+        method:'POST',headers:{'Content-Type':'application/sdp',...headers},
         body:peer.localDescription.sdp,signal:call.abort.signal
       })
       if (!response.ok) {

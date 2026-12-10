@@ -2,14 +2,14 @@
 import {useState,useEffect,useRef} from 'react'
 import {ArrowRight,Plus,Users,Link2,Check,X,Settings2,Send,MessageSquare,LayoutGrid,Maximize,Minimize,Radio,ArrowUpRight,ChevronDown,ChevronRight,Copy,Terminal,UserPlus,AtSign,RefreshCcw,LoaderCircle,ScreenShare} from 'lucide-react'
 import {QRCodeSVG} from 'qrcode.react'
-import {createClient} from '@supabase/supabase-js'
+import {accountHeaders,browserSupabase} from '../lib/supabase-browser'
+import Account from './Account'
 import Bot from './Bot'
 import Results from './Results'
 import Voice from './Voice'
 const roles=['Debugger','Engineer','Reviewer']
 const swatches=['#3ecf8e','#a28bff','#ff9867','#6bd5ff','#ff80ad','#f2c657']
 const fallback='builder-day'
-const sb=()=>createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
 const getRoom=()=>new URLSearchParams(location.search).get('room')||fallback
 const brand=<div className="brand"><Bot size={45} seed="Node"/>SupaBots</div>
 function Qr({link,size=144}){return link?<div className="qr"><QRCodeSVG value={link} size={size} level="M" bgColor="#fff" fgColor="#101613" marginSize={2}/></div>:null}
@@ -29,10 +29,10 @@ function Customize({me,onSave,busy}){
     <button className="primary" disabled={busy}>Save changes</button>
   </form>
 }
-function Doors({link,state,busy,act,error}){
+function Doors({link,state,busy,act,error,account,openAccount}){
   const [name,setName]=useState('')
   return <main className="landing">
-    <header>{brand}<div className="kicker"><i/> Builder Day <span> / </span> Singapore</div></header>
+    <header>{brand}<div className="landingActions"><div className="kicker"><i/> Builder Day <span> / </span> Singapore</div><button className="subtle" onClick={openAccount}>{account?'Account':'Sign in'}</button></div></header>
     <div className="entry">
       <div className="intro">
         <div className="eyebrow"><span className="dot"/> MULTIPLAYER CODING ROOM</div>
@@ -42,7 +42,7 @@ function Doors({link,state,busy,act,error}){
           {!state?.known&&<input autoComplete="given-name" aria-label="Your name" placeholder="Your name" value={name} onChange={e=>setName(e.target.value)} maxLength={32} required/>}
           <button className="primary" disabled={!!busy}>{busy?<LoaderCircle className="spin" size={16}/>:state?.known?'Enter room':'Get my bot'} <ArrowRight size={17}/></button>
         </form>
-        {error?<button className="retry" onClick={()=>location.reload()}><RefreshCcw size={14}/>{error} · Retry</button>:<small>{state?.known?'Your bot is saved on this browser.':'Just a name. No signup needed.'}</small>}
+        {error?<button className="retry" onClick={()=>location.reload()}><RefreshCcw size={14}/>{error} · Retry</button>:<small>{state?.known?(account?'Your bot is saved to your account.':'Your guest bot is saved on this browser.'):(account?'Give your account bot a name.':'Just a name to join as a guest.')}</small>}
       </div>
       <div className="poster">
         <div className="posterTitle"><span className="dot"/>{state?.title||'Builder Day SG'}</div>
@@ -60,12 +60,32 @@ function Doors({link,state,busy,act,error}){
   </main>
 }
 export default function App(){
+  const [account, setAccount]=useState(undefined)
+  const [accountOpen, setAccountOpen]=useState(false)
+
+  useEffect(()=>{
+    const {data:{subscription}}=browserSupabase().auth.onAuthStateChange((_event, session)=>setAccount(session?.user ?? null))
+    return ()=>subscription.unsubscribe()
+  },[])
+
+  return <>
+    <RoomApp key={account?.id ?? 'guest'} account={account} openAccount={()=>setAccountOpen(true)}/>
+    {accountOpen&&<Shell title={account?'Your account':'SupaBots account'} close={()=>setAccountOpen(false)}>
+      <Account user={account} onClose={()=>setAccountOpen(false)}/>
+    </Shell>}
+  </>
+}
+
+function RoomApp({account,openAccount}){
   const [state,put]=useState(null),[link,setLink]=useState(''),[busy,wait]=useState(''),[error,warn]=useState('')
   const [modal,open]=useState(''),[target,aim]=useState(''),[text,edit]=useState(''),[copied,copy]=useState(false)
   const [screen,project]=useState(false),[mobile,tab]=useState('room'),[live,signal]=useState(false),[saved,save]=useState([])
   const field=useRef(null),feed=useRef(null),lock=useRef(false)
+  const accountId=account?.id
+  const roomsKey=accountId?'sbRooms:'+accountId:'sbRooms'
   const read=async(op='state',d={})=>{
-    const res=await fetch('/api/room',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({room:getRoom(),op,d})})
+    const headers=await accountHeaders(accountId)
+    const res=await fetch('/api/room',{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({room:getRoom(),op,d})})
     const a=await res.json()
     if(!res.ok)throw Error(a.error||'Could not open room')
     if(a.room && a.room!==getRoom()){
@@ -78,14 +98,15 @@ export default function App(){
   }
   const refresh=async()=>{if(lock.current)return;lock.current=true;try{await read()}catch(e){warn(e.message)}finally{lock.current=false}}
   useEffect(()=>{
+    if(account===undefined)return
     setLink(location.origin+'/?room='+getRoom());refresh()
-    try{save(JSON.parse(localStorage.sbRooms||'[]'))}catch{}
-  },[])
+    try{save(JSON.parse(localStorage.getItem(roomsKey)||'[]'))}catch{}
+  },[account===undefined,roomsKey])
   useEffect(()=>{
     if(!state?.room)return
     const rooms=[{room:state.room,title:state.title},...saved.filter(x=>x.room!==state.room)].slice(0,10)
-    save(rooms);try{localStorage.sbRooms=JSON.stringify(rooms)}catch{}
-    const client=sb()
+    save(rooms);try{localStorage.setItem(roomsKey,JSON.stringify(rooms))}catch{}
+    const client=browserSupabase()
     let timeout
     const ch=client.channel('room-'+state.topic).on('postgres_changes',{event:'*',schema:'public',table:'sb_ticks',filter:'topic=eq.'+state.topic},()=>{
       clearTimeout(timeout);timeout=setTimeout(refresh,100)
@@ -113,7 +134,7 @@ export default function App(){
     }catch(e){warn(e.message);refresh();return false}finally{wait('')}
   }
   const share=async()=>{try{await navigator.clipboard.writeText(link);copy(true);setTimeout(()=>copy(false),1600)}catch{open('invite')}}
-  if(!state?.me)return <Doors link={link} state={state} busy={busy} act={act} error={error}/>
+  if(!state?.me)return <Doors link={link} state={state} busy={account===undefined?'auth':busy} act={act} error={error} account={account} openAccount={openAccount}/>
   const {me,host,bots,title,seats,running,events,result,extra,messages}=state
   const bot=id=>bots.find(x=>x.id===id)
   const mine=bot(me),isHost=host===me,joined=seats.includes(me)
@@ -132,6 +153,7 @@ export default function App(){
       <div className="grow"/>
       <button className="icon projection" title="Projector view" aria-label="Projector view" onClick={()=>project(!screen)}>{screen?<Minimize size={18}/>:<ScreenShare size={18}/>}</button>
       <button className="subtle" onClick={invite}><UserPlus size={15}/>Invite</button>
+      <button className="subtle" onClick={openAccount}>{account?'Account':'Sign in'}</button>
       <button aria-label="Customize my bot" className="avatar" onClick={()=>open('edit')}><Bot color={mine.color} seed={mine.id} size={36}/></button>
     </header>
     <div className="grid">
@@ -139,7 +161,7 @@ export default function App(){
         <button className="subtle switchMobile" onClick={()=>open('rooms')}>Switch rooms <ChevronDown size={15}/></button><div className="sidehead"><h3>My bot</h3><button className="icon" onClick={()=>open('edit')} aria-label="Bot settings"><Settings2 size={15}/></button></div>
         <div className="myBot"><Bot color={mine.color} size={100} seed={mine.id} mood="happy"/><b>{mine.name}</b><small>{mine.personality}</small>
           <button className="subtle" onClick={()=>ask(me)}><MessageSquare size={14}/>Ask {mine.name}</button>
-          <Voice bot={mine} enabled={state.voice} onError={warn}/>
+          <Voice bot={mine} enabled={state.voice} accountId={accountId} onError={warn}/>
         </div>
         <div className="sidehead"><h3>In this room</h3><span>{bots.length}</span></div>
         {memberList}
