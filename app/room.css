@@ -79,6 +79,7 @@
 .room-connection i, .room-work-signal { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #8299a8; }
 .room-connection i[data-live=true] { background: var(--room-mint); }
 .room-top-actions { gap: 8px; flex-shrink: 0; }
+.room-top .room-manage { color: #b8ffe1; background: #1d4d43; border-color: #79f1bd75; }
 
 .room-glass, .room-shell .voice-control, .room-run {
   min-height: 38px;
@@ -186,6 +187,8 @@
 .room-roster { max-height: min(58vh, 560px); overflow: auto; }
 .room-roster .person { padding: 8px 0; border-bottom: 1px solid #8ab3c626; }
 .room-roster .who { gap: 12px; }
+.room-manage-agents { display: grid; gap: 12px; }
+.room-manage-agents .person > .subtle { padding: 0 7px; flex-shrink: 0; }
 .room-agent-form textarea { margin-top: 7px; resize: vertical; }
 .room-dialog-error { color: #ffd0bf; margin-top: 13px; }
 .room-toast { bottom: 118px; z-index: 4; white-space: normal; }
@@ -230,6 +233,7 @@
   .room-top .room-glass { min-height: 34px; height: 34px; padding: 0 8px; }
   .room-top .room-glass.icon { width: 34px; padding: 0; }
   .room-top .room-invite span { display: none; }
+  .room-top .room-manage svg { display: none; }
   .room-camera { top: 29%; right: 13px; }
   .room-bottom { left: 12px; right: 12px; bottom: max(11px, env(safe-area-inset-bottom)); flex-direction: column; gap: 6px; }
   .room-agent-panel, .room-work-panel { justify-content: space-between; padding: 7px 8px; gap: 6px; }

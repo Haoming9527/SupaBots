@@ -325,7 +325,7 @@ function RoomApp({account,openAccount}){
     chat:'Room chat', work:'Workbench', members:'Room agents', 'create-agent':'Create an agent',
     new:'Create room', edit:'Customize my agent', rooms:'Your rooms', invite:'Invite people', model:'Create a 3D model',
     skills:'Skills for '+selected.name, 'delete-agent':'Delete '+deletion?.name+'?',
-    'edit-agent':'Edit '+selected.name, 'rename-room':'Rename room', 'delete-room':'Delete room?',
+    'edit-agent':'Edit '+selected.name, 'rename-room':'Rename room', 'delete-room':'Delete room?', manage:'Manage workshop',
   }
 
   return <main className="room-shell">
@@ -342,7 +342,7 @@ function RoomApp({account,openAccount}){
         </div>
       </div>
       <div className="room-top-actions" aria-label="Room settings">
-        <button className="room-glass" onClick={()=>open('members')} aria-label={'Room agents ('+bots.length+')'}><Users size={16}/><span>{bots.length}</span></button>
+        <button className="room-glass room-manage" onClick={()=>open('manage')}><Settings2 size={16}/>Manage</button>
         <button className="room-glass room-invite" aria-label="Invite people" onClick={()=>open('invite')}><UserPlus size={16}/><span>Invite</span></button>
         <button className="room-glass room-account" onClick={openAccount}>{account?'Account':'Sign in'}</button>
         <button className="room-glass icon" aria-label="Customize my agent" title="Customize my agent" onClick={()=>open('edit')}><Settings2 size={17}/></button>
@@ -424,23 +424,32 @@ function RoomApp({account,openAccount}){
         </div>
       </div>}
       {modal==='invite' && <div className="inv"><Qr link={link} size={244}/><b>{title}</b><input readOnly aria-label="Room link" value={link} onFocus={event=>event.target.select()}/><button className="primary" onClick={share}><Link2 size={15}/>{copied?'Copied':'Copy room link'}</button></div>}
-      {modal==='members' && <div className="room-roster">{bots.map(entry=><div className="person" key={entry.id}>
+      {modal==='manage' && <div className="roomlist">
+        <button className="subtle" onClick={()=>open('members')}><Users size={16}/>Agents<ChevronRight size={16}/></button>
+        <button className="subtle" onClick={openRooms}><Box size={16}/>Rooms<ChevronRight size={16}/></button>
+      </div>}
+      {modal==='members' && <div className="room-manage-agents">
+        <button className="primary" onClick={()=>open('create-agent')}><Plus size={16}/>Create agent</button>
+        <div className="room-roster">{bots.map(entry=><div className="person" key={entry.id}>
         <button className="who" onClick={()=>{selectAgent(entry.id);open('')}} aria-label={'Select '+entry.name}>
           <span className="room-roster-dot" style={{background:entry.color}}/>
           <span><b>{entry.name}{entry.id===me?' · You':''}</b><small>{entry.specialty || entry.owner}{entry.id===host?' · Host':''}</small></span>
         </button>
         {isHost && seats.includes(entry.id) && seats[0]!==entry.id && <button className="icon" aria-label={'Move '+entry.name+' to first seat'} disabled={running || !!busy} onClick={()=>act('seat',{id:entry.id})}><ArrowUpRight size={16}/></button>}
         <button className="icon" aria-label={'Message '+entry.name} onClick={()=>ask(entry.id)}><MessageSquare size={16}/></button>
-        {canDelete(entry) && <button className="icon room-delete-icon" aria-label={'Delete '+entry.name} title={'Delete '+entry.name}
-          disabled={!!busy} onClick={()=>requestDeletion(entry)}><Trash2 size={16}/></button>}
-      </div>)}</div>}
+        {(entry.id===me || canDelete(entry)) && <button className="subtle" aria-label={'Edit '+entry.name} disabled={!!busy}
+          onClick={()=>{selectAgent(entry.id);open(entry.id===me?'edit':'edit-agent')}}><Pencil size={14}/>Edit</button>}
+        {canDelete(entry) && <button className="subtle room-delete-icon" aria-label={'Delete '+entry.name}
+          disabled={!!busy} onClick={()=>requestDeletion(entry)}><Trash2 size={14}/>Delete</button>}
+      </div>)}</div></div>}
       {modal==='rooms' && <div className="roomlist">
-        {saved.map(entry=><a href={'/?room='+encodeURIComponent(entry.room)} key={entry.room}>{entry.title}<ChevronRight size={16}/></a>)}
         <button className="primary" onClick={()=>open('new')}><Plus size={15}/>Create room</button>
         {isHost && <div className="room-delete-actions">
           <button className="subtle" disabled={!!busy} onClick={()=>open('rename-room')}><Pencil size={15}/>Rename this room</button>
           <button className="subtle room-delete-icon" disabled={!!busy} onClick={()=>open('delete-room')}><Trash2 size={15}/>Delete this room</button>
         </div>}
+        {!isHost && <small>The host can rename or delete this room.</small>}
+        {saved.map(entry=><a href={'/?room='+encodeURIComponent(entry.room)} key={entry.room}>{entry.title}<ChevronRight size={16}/></a>)}
       </div>}
       {modal==='rename-room' && isHost && <form className="edit" onSubmit={event=>{event.preventDefault();act('rename-room',{title:event.currentTarget.elements.title.value})}}>
         <label>Room name<input name="title" autoFocus required maxLength={40} defaultValue={title}/></label>
